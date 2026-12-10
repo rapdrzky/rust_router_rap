@@ -1,0 +1,25 @@
+# Build artefacts and caches
+/target/
+/out/
+/.vite/
+/node_modules/
+web/*/node_modules/
+bench/out/
+bench/__pycache__/
+__pycache__/
+*.pyc
+
+# Runtime state: SQLite, logs, tokens, master keys, backups
+/runtime/
+*.log
+
+# Secrets and local machine overrides
+/.env
+.env.*
+!.env.example
+RapRouter.toml
+*.key
+*.pem
+
+# Editor and OS noise
+.DS_Store

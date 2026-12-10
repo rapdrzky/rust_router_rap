@@ -1,0 +1,98 @@
+@import "./tailwind.css";
+@import "./styles/design-tokens.css";
+@import "./styles/design-base.css";
+@import "./styles/design-primitives.css";
+@import "./styles/design-shell.css";
+@import "./styles/design-chrome.css";
+@import "./styles/design-notifications.css";
+@import "./styles/design-providers.css";
+@import "./styles/design-playground.css";
+@import "./styles/design-overview.css";
+@import "./styles/design-fetching.css";
+@import "./styles/design-keys.css";
+@import "./styles/design-user.css";
+@import "./styles/design-config.css";
+@import "./styles/design-prices.css";
+@import "./styles/design-prompt.css";
+@import "./styles/design-footer.css";
+
+html { background: var(--surface-1); }
+body {
+  min-width: 320px;
+  background: var(--surface-1);
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+body > .flex-1 { position: relative; isolation: isolate; background: var(--surface-1); }
+body.bg-surface-1 { background: var(--surface-1); }
+
+/* Canvas texture: one 64px grid, a faint checkerboard, one noise layer and
+   one crimson bloom. It lives behind the app content (negative z-index inside
+   the isolated shell), never receives clicks, and opaque cards cover it. */
+body > .flex-1::before,
+body > .flex-1::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+body > .flex-1::before {
+  background-image:
+    linear-gradient(rgb(245 235 230 / 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(245 235 230 / 0.035) 1px, transparent 1px),
+    conic-gradient(
+      rgb(245 235 230 / 0.016) 0 25%,
+      transparent 0 50%,
+      rgb(245 235 230 / 0.016) 0 75%,
+      transparent 0
+    );
+  background-size: 64px 64px, 64px 64px, 64px 64px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 72% at 50% 0%, #000 34%, transparent 84%);
+  mask-image: radial-gradient(ellipse 88% 72% at 50% 0%, #000 34%, transparent 84%);
+}
+body > .flex-1::after {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E") repeat,
+    radial-gradient(ellipse 60% 45% at 50% 0%, rgb(224 36 46 / 0.1), transparent 70%);
+}
+:root[data-theme="light"] body > .flex-1::before {
+  background-image:
+    linear-gradient(rgb(34 17 19 / 0.012) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(34 17 19 / 0.012) 1px, transparent 1px),
+    conic-gradient(
+      rgb(34 17 19 / 0.006) 0 25%,
+      transparent 0 50%,
+      rgb(34 17 19 / 0.006) 0 75%,
+      transparent 0
+    );
+}
+:root[data-theme="light"] body > .flex-1::after {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.016'/%3E%3C/svg%3E") repeat,
+    radial-gradient(ellipse 60% 45% at 50% 0%, rgb(224 36 46 / 0.035), transparent 70%);
+}
+.ui-page { gap: var(--space-5); }
+.ui-page-head {
+  position: relative;
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.ui-page-head::before {
+  content: "";
+  position: absolute; left: 0; bottom: -1px;
+  width: 32px; height: 2px;
+  background: var(--accent);
+}
+.load-overlay { background: var(--surface-1); }
+.load-overlay::before {
+  content: "INITIALIZING";
+  color: var(--text-faint);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: var(--kicker-tracking);
+  position: absolute; top: calc(50% - 88px);
+}
+@media (max-width: 768px) {
+  .ui-page { gap: var(--space-5); }
+  .ui-page-head { padding-bottom: var(--space-5); }
+}

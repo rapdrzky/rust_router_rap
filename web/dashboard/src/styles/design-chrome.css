@@ -1,0 +1,368 @@
+/* ============================================================
+   Dashboard chrome: command rail + thin app bar.
+   Rail is the single navigation surface (flat 11 destinations),
+   the app bar carries page context and global actions. Landing
+   language: espresso panel, hairline, crimson as the only accent.
+   ============================================================ */
+
+.rail {
+  width: 248px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgb(var(--surface-0-rgb) / 0.92);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-right: 1px solid var(--line);
+  position: relative;
+  z-index: var(--z-nav);
+}
+
+/* ---------- Brand block ---------- */
+.rail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 64px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line-soft);
+}
+.rail-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+.rail-brand img { flex: none; }
+.rail-wordmark {
+  font: 600 13px/1 var(--font-ui);
+  letter-spacing: 0.04em;
+  color: var(--text);
+  white-space: nowrap;
+}
+.rail-ver {
+  font: 500 9px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: rgb(var(--accent-rgb) / var(--accent-soft-a));
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  border-radius: var(--radius-pill);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.rail-close {
+  display: none;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.rail-close:hover { color: var(--text); background: rgb(var(--line-rgb) / 0.06); }
+
+/* ---------- Search / command trigger ---------- */
+.rail-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 38px;
+  margin: var(--space-3) var(--space-3) var(--space-2);
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgb(var(--text-rgb) / 0.04);
+  color: var(--text-muted);
+  font: 500 13px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+.rail-search:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: rgb(var(--text-rgb) / 0.07);
+}
+.rail-search svg { flex: none; opacity: 0.9; }
+.rail-search-label { min-width: 0; flex: 1; }
+.rail-kbd {
+  flex: none;
+  font: 500 9.5px/1 var(--font-mono);
+  color: var(--text-faint);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 5px;
+}
+
+/* ---------- Flat destination list ---------- */
+.rail-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2) var(--space-4);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-rgb) / 0.3) transparent;
+}
+.rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 13.5px/1.2 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.rail-item:hover {
+  color: var(--text);
+  background: rgb(var(--line-rgb) / 0.06);
+}
+.rail-item.is-on {
+  color: var(--text);
+  background: rgb(var(--accent-rgb) / 0.11);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.rail-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; opacity: 0.85; }
+.rail-item.is-on .rail-ico { opacity: 1; color: var(--accent-ink); }
+.rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-count {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: rgb(var(--accent-rgb) / 0.14);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  color: var(--text);
+  font: 600 10px/1 var(--font-mono);
+}
+
+/* ---------- Footer: endpoint + account actions ---------- */
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.rail-endpoint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "kicker copy" "url copy";
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(var(--surface-2-rgb) / 0.6);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.rail-endpoint:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.rail-kicker {
+  grid-area: kicker;
+  font: 600 9px/1.2 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.rail-url {
+  grid-area: url;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text);
+}
+.rail-copy { grid-area: copy; color: var(--text-muted); }
+.rail-endpoint:hover .rail-copy { color: var(--accent-ink); }
+
+.rail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.rail-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 12.5px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.rail-action:hover { color: var(--text); background: rgb(var(--line-rgb) / 0.06); border-color: var(--line-strong); }
+.rail-action svg { flex: none; }
+.rail-action-label { white-space: nowrap; }
+
+/* ---------- Collapsed icon rail (desktop) ---------- */
+@media (min-width: 769px) {
+  .rail.rail-collapsed { width: 72px; }
+  .rail-collapsed .rail-head { justify-content: center; padding: 0; }
+  .rail-collapsed .rail-brand { flex: none; }
+  .rail-collapsed .rail-wordmark,
+  .rail-collapsed .rail-ver { display: none; }
+  .rail-collapsed .rail-search {
+    justify-content: center;
+    margin: var(--space-3) var(--space-2) var(--space-2);
+    padding: 0;
+  }
+  .rail-collapsed .rail-search-label,
+  .rail-collapsed .rail-kbd { display: none; }
+  .rail-collapsed .rail-nav { padding-inline: var(--space-2); }
+  .rail-collapsed .rail-item { justify-content: center; padding: 0; gap: 0; }
+  .rail-collapsed .rail-label { display: none; }
+  .rail-collapsed .rail-count {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    font-size: 8.5px;
+  }
+  .rail-collapsed .rail-foot { padding: var(--space-2); }
+  .rail-collapsed .rail-endpoint { grid-template-areas: "copy"; grid-template-columns: 1fr; padding: 8px; }
+  .rail-collapsed .rail-kicker,
+  .rail-collapsed .rail-url { display: none; }
+  .rail-collapsed .rail-copy { justify-self: center; }
+  .rail-collapsed .rail-actions { grid-template-columns: 1fr; }
+  .rail-collapsed .rail-action { padding: 0; }
+  .rail-collapsed .rail-action-label { display: none; }
+}
+
+/* ---------- Mobile: the rail becomes a modal sheet ---------- */
+@media (max-width: 768px) {
+  .rail {
+    position: fixed;
+    inset-block: 0;
+    left: 0;
+    width: var(--rail-w-sheet);
+    max-width: calc(100vw - 40px);
+    z-index: calc(var(--z-sheet) + 1);
+    transform: translateX(-102%);
+    transition: transform var(--dur-base) var(--ease);
+    box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  }
+  .rail.rail-open { transform: translateX(0); }
+  .rail-close { display: inline-flex; }
+  .rail-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-sheet);
+    background: var(--scrim);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+  .rail-backdrop.rail-backdrop-on { display: block; }
+  .rail-item { min-height: 44px; }
+}
+
+/* ---------- App bar ---------- */
+.appbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 0 var(--space-4);
+  background: rgb(var(--surface-0-rgb) / 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+/* One crimson hairline under the bar: the landing nav motif. */
+.appbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 8%,
+    rgb(224 36 46 / 0.5) 32%,
+    rgb(245 235 230 / 0.16) 50%,
+    rgb(224 36 46 / 0.5) 68%,
+    transparent 92%
+  );
+  opacity: 0.7;
+  pointer-events: none;
+}
+.appbar-toggle {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+.appbar-toggle:hover {
+  color: var(--text);
+  background: rgb(var(--line-rgb) / 0.06);
+  border-color: var(--line-strong);
+}
+.appbar-heading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+}
+.appbar-kicker {
+  font: 600 9px/1.2 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.appbar-title {
+  font: 600 15px/1.2 var(--font-ui);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.appbar-status { flex: none; }
+.appbar-spacer { flex: 1; }
+.appbar-search { display: none; }
+.appbar-notif { position: relative; }
+
+@media (max-width: 768px) {
+  .appbar { padding: 0 var(--space-3); gap: var(--space-2); }
+  .appbar-search { display: inline-flex; }
+}

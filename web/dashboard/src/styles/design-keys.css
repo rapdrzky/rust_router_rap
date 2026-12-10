@@ -1,0 +1,509 @@
+/* ============================================================
+   API keys: readout rail, instrument toolbar, sticky data
+   table with right-aligned numbers, card rows on mobile.
+   Base look comes from design-primitives.css (.ui-readout,
+   .ui-tile, .ui-table, .ui-status, .ui-panel, .state-empty,
+   .skeleton, .inline-error); this file only adds tab-specific
+   geometry, row silhouettes, and touch targets. All values read
+   design-tokens.css.
+   ============================================================ */
+
+/* ---------- Page rhythm: one base gap across the whole tab ---------- */
+.ks-page { min-width: 0; }
+
+/* Tile labels sit on the shared .ui-tile primitive; keep them on the muted
+   tier: 10px caps would fall under WCAG AA at the faint 4.2:1 tier. */
+.ks-page .ui-tile-l { color: var(--text-muted); }
+
+/* ---------- Toolbar: search + filter + bulk ---------- */
+.ks-toolbar {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.ks-toolbar-search { flex: 1 1 240px; min-width: 0; }
+.ks-toolbar-search .ui-search { flex: 1 1 auto; max-width: 360px; }
+.ks-bulk-menu { flex: none; }
+
+/* ---------- Table ---------- */
+.ks-table-wrap { max-width: 100%; overflow: visible; }
+.ks-table { min-width: 0; }
+/* Sticky head: the only surface step inside the panel; the last column drops
+   to the card corner. Muted instead of faint: 10px caps need 4.5:1. */
+.ks-table thead th { z-index: 3; background: var(--surface-2); color: var(--text-muted); }
+.ks-table thead th:first-child { border-top-left-radius: 13px; padding-left: var(--space-5); }
+.ks-table thead th:last-child { border-top-right-radius: 13px; padding-right: var(--space-5); }
+.ks-table th.ks-col-wide, .ks-table td.ks-col-wide { display: none; }
+.ks-table th.ks-col-acts, .ks-table td.ks-col-acts { width: 1%; white-space: nowrap; }
+.ks-table tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* Row silhouettes: a disabled key recedes; a key expiring soon or already
+   expired reads at a glance, without colour as the only carrier. */
+.ks-row-off .ks-name { color: var(--text-muted); }
+.ks-row-off .ks-mask { opacity: 0.65; }
+.ks-table tr:has(.ks-val-warn) { background: rgb(var(--ks-warn-rgb) / 0.06); }
+.ks-table tr:has(.ui-status-danger) { background: rgb(var(--ks-err-rgb) / 0.05); }
+
+/* Key identity: monogram + name + masked prefix + class badge. */
+.ks-id {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.ks-av {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 var(--text-xs)/1 var(--font-mono);
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+.ks-av-on { color: var(--text); background: var(--surface-3); }
+.ks-av-off { opacity: 0.55; }
+.ks-id-txt { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.ks-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ks-id-sub { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ks-mask {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.3;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 16rem;
+}
+
+/* Numeric readout inside the usage cell: tabular, right-aligned. */
+.ks-usage-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0 var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.ks-usage-text b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text);
+}
+.ks-usage-text b.ks-bad { color: var(--ks-err); }
+.ks-val-err { color: var(--ks-err); }
+.ks-val-warn { color: var(--ks-warn); }
+.ks-bad { color: var(--ks-err); }
+
+/* Row actions: text verb + overflow menu on one baseline. */
+.ks-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.ks-act {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-h-md);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.ks-act:hover { background: var(--surface-3); color: var(--text); }
+.ks-act:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ks-act-en { color: var(--ks-ok); }
+.ks-act-dis { color: var(--ks-err); }
+.ks-act-del:hover { background: rgb(var(--ks-err-rgb) / 0.12); color: var(--ks-err); }
+
+/* ---------- Detail sheet: wider panel, stacked head, dense stats ---------- */
+.ks-sheet { max-width: 960px; max-height: min(84vh, 900px); }
+.ks-sheet .ui-modal-head div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ks-sheet .ui-card-body .ui-stat { padding: 0; }
+.ks-sheet .ui-kv dd { margin: 0; text-align: right; }
+.ks-sheet-loading { gap: var(--space-3); }
+
+/* ---------- Editor: pick-lists and the policy line under the buttons ---------- */
+.ks-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+.ks-form .ui-check { padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); }
+.ks-form .ui-check:hover { background: var(--surface-3); }
+.ks-form-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.ks-foot-summary {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* ---------- Skeleton: same row silhouette as the table ---------- */
+.ks-skeleton-panel { min-height: 0; }
+.ks-skeleton { display: flex; flex-direction: column; gap: var(--space-4); }
+.ks-skel-row {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(0, 1fr) 140px;
+  align-items: center;
+  gap: var(--space-3);
+}
+.ks-skel-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.ks-skel-meta { width: 100%; }
+.ks-skel-row .skeleton + .skeleton { margin-top: 0; }
+
+/* ---------- Responsive ---------- */
+@media (min-width: 1100px) {
+  .ks-table th.ks-col-wide,
+  .ks-table td.ks-col-wide { display: table-cell; }
+}
+@media (max-width: 720px) {
+  .ks-toolbar { align-items: stretch; }
+  .ks-toolbar-search { flex: 1 1 100%; }
+  .ks-toolbar-search .ui-search { max-width: none; }
+  .ks-toolbar > .ui-toolbar-spacer { display: none; }
+  /* Rows become cards; every measured cell keeps its label. */
+  .ks-table-wrap { overflow: visible; }
+  .ks-table { display: block; min-width: 0; }
+  .ks-table thead { display: none; }
+  .ks-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+  .ks-table tbody tr {
+    display: block;
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+  }
+  .ks-table tbody tr:hover { background: var(--surface-1); }
+  .ks-table tbody tr:hover td:first-child { box-shadow: none; }
+  .ks-table tbody td {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+  }
+  .ks-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-1);
+    font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+    letter-spacing: var(--label-tracking-caps);
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .ks-table .is-num { text-align: left; }
+  .ks-table td.ks-col-acts { margin-top: var(--space-3); }
+
+  .ks-usage-text { justify-content: flex-start; white-space: normal; }
+  .ks-mask { max-width: 100%; }
+
+  .ks-acts { justify-content: flex-start; flex-wrap: wrap; }
+  .ks-act { flex: 1 1 auto; justify-content: center; }
+
+  .ks-sheet { max-height: 92vh; }
+
+  /* The policy line drops below the buttons instead of squeezing them. */
+  .ks-form-foot .ks-foot-summary { order: 2; flex: 1 1 100%; }
+}
+
+
+/* Touch: row actions meet the 44px contract on coarse pointers. */
+@media (hover: none) and (pointer: coarse) {
+  .ks-act { min-height: var(--tap-min); }
+  .ks-form .ui-check { min-height: var(--tap-min); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-act { transition: none; }
+}
+
+/* ============================================================
+   Landing contract layer: espresso, crimson, ivory.
+   Warm status family replaces the cool semantic hues on this tab
+   only; values stay literal where the contract names a surface,
+   so the tab cannot drift back to blue while tokens settle.
+   ============================================================ */
+
+.ks-page {
+  --ks-ok: #a9c48c;   --ks-ok-rgb: 169 196 140;  /* warm sage, 10.0:1 on #140e10 */
+  --ks-warn: #e2b45c; --ks-warn-rgb: 226 180 92; /* amber, 9.9:1 on #140e10 */
+  --ks-err: #f08c8c;  --ks-err-rgb: 240 140 140; /* warm coral, 8.0:1 on #140e10 */
+}
+:root[data-theme="light"] .ks-page {
+  --ks-ok: #47632b;   --ks-ok-rgb: 71 99 43;     /* 6.6:1 on #fffaf7, 5.5:1 on its pill */
+  --ks-warn: #7a4d08; --ks-warn-rgb: 122 77 8;   /* 7.0:1 on #fffaf7, 5.9:1 on its pill */
+  --ks-err: #c3111c;  --ks-err-rgb: 195 17 28;   /* 5.9:1 on #fffaf7, 4.8:1 on its pill */
+}
+
+/* ---------- Table card: landing panel, no padding, hairline rows ---------- */
+.ks-table-card {
+  background: #140e10;
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: 14px;
+}
+.ks-table thead th { background: #191214; }
+.ks-table tbody tr:hover { background: rgb(245 235 230 / 0.025); }
+.ks-table tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 #e0242e; }
+:root[data-theme="light"] .ks-table-card {
+  background: #fffaf7;
+  border-color: rgb(34 17 19 / 0.14);
+}
+:root[data-theme="light"] .ks-table thead th { background: #f2e7e0; }
+:root[data-theme="light"] .ks-table tbody tr:hover { background: rgb(34 17 19 / 0.03); }
+:root[data-theme="light"] .ks-table tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 #c3111c; }
+
+/* Key identity: warm well monogram, ivory initial when live. */
+.ks-page .ks-av {
+  background: #191214;
+  border-color: rgb(245 235 230 / 0.13);
+  border-radius: 10px;
+}
+.ks-page .ks-av-on { color: #f5ebe6; background: #22171a; }
+:root[data-theme="light"] .ks-page .ks-av {
+  background: #f2e7e0;
+  border-color: rgb(34 17 19 / 0.14);
+}
+:root[data-theme="light"] .ks-page .ks-av-on { color: #221113; background: #eadbd2; }
+
+/* Key-class chip on the row: hairline pill from the landing chip family. */
+.ks-page .ks-id .ui-badge {
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: var(--radius-pill);
+  background: rgb(245 235 230 / 0.05);
+}
+:root[data-theme="light"] .ks-page .ks-id .ui-badge {
+  border-color: rgb(34 17 19 / 0.14);
+  background: rgb(34 17 19 / 0.04);
+}
+
+/* ---------- Status badges: warm ok / expired / revoked ---------- */
+.ks-page .ui-status {
+  padding: 4px 10px 4px 8px;
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: var(--radius-pill);
+  background: rgb(245 235 230 / 0.04);
+  font: 600 var(--text-xs)/1 var(--font-ui);
+  letter-spacing: 0.02em;
+}
+.ks-page .ui-status::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.ks-page .ui-status-ok {
+  color: var(--ks-ok);
+  background: rgb(var(--ks-ok-rgb) / 0.12);
+  border-color: rgb(var(--ks-ok-rgb) / 0.30);
+}
+.ks-page .ui-status-ok::before { box-shadow: 0 0 0 3px rgb(var(--ks-ok-rgb) / 0.16); }
+.ks-page .ui-status-danger {
+  color: var(--ks-err);
+  background: rgb(var(--ks-err-rgb) / 0.12);
+  border-color: rgb(var(--ks-err-rgb) / 0.30);
+}
+.ks-page .ui-status-danger::before { box-shadow: 0 0 0 3px rgb(var(--ks-err-rgb) / 0.16); }
+.ks-page .ui-status-idle { color: var(--text-muted); }
+:root[data-theme="light"] .ks-page .ui-status {
+  border-color: rgb(34 17 19 / 0.14);
+  background: rgb(34 17 19 / 0.04);
+}
+
+/* ---------- Key well: panel-2 block with mono ivory ink ---------- */
+.ks-page .ui-code {
+  background: #191214;
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: 10px;
+  color: #f5ebe6;
+}
+:root[data-theme="light"] .ks-page .ui-code {
+  background: #f2e7e0;
+  border-color: rgb(34 17 19 / 0.14);
+  color: #221113;
+}
+
+/* ---------- Buttons: landing solid gradient + outline ivory ---------- */
+.ks-page .ui-btn,
+.ks-page .ui-input,
+.ks-page .ui-select,
+.ks-page .ui-textarea { border-radius: 10px; }
+
+.ks-page .ui-btn {
+  background-image: linear-gradient(180deg, rgb(245 235 230 / 0.055), rgb(245 235 230 / 0.015));
+  border-color: rgb(245 235 230 / 0.28);
+}
+.ks-page .ui-btn:hover {
+  background-image: linear-gradient(180deg, rgb(245 235 230 / 0.09), rgb(245 235 230 / 0.03));
+  border-color: rgb(245 235 230 / 0.28);
+}
+.ks-page .ui-btn-primary {
+  background-image: linear-gradient(180deg, #e0242e, #cf1a24);
+  border-color: rgb(255 255 255 / 0.08);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 10px 22px -14px rgb(224 36 46 / 0.55);
+}
+.ks-page .ui-btn-primary:hover {
+  background-image: linear-gradient(180deg, #d41d27, #bd141d);
+  border-color: rgb(255 255 255 / 0.08);
+}
+.ks-page .ui-btn-primary:active { background-image: linear-gradient(180deg, #bd141d, #a91018); }
+.ks-page .ui-btn-danger {
+  color: var(--ks-err);
+  border-color: rgb(var(--ks-err-rgb) / 0.45);
+  background-image: linear-gradient(180deg, rgb(var(--ks-err-rgb) / 0.06), rgb(var(--ks-err-rgb) / 0.015));
+}
+.ks-page .ui-btn-danger:hover {
+  color: var(--ks-err);
+  background: rgb(var(--ks-err-rgb) / 0.12);
+  border-color: var(--ks-err);
+}
+:root[data-theme="light"] .ks-page .ui-btn {
+  background-image: linear-gradient(180deg, rgb(34 17 19 / 0.04), rgb(34 17 19 / 0.01));
+  border-color: rgb(34 17 19 / 0.28);
+}
+:root[data-theme="light"] .ks-page .ui-btn:hover {
+  background-image: linear-gradient(180deg, rgb(34 17 19 / 0.07), rgb(34 17 19 / 0.02));
+  border-color: rgb(34 17 19 / 0.28);
+}
+
+/* ---------- Floating panel: one big elevation, strong border ---------- */
+.ks-page .ui-modal {
+  background: #140e10;
+  border: 1px solid rgb(245 235 230 / 0.28);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+}
+.ks-page .ui-modal-title { letter-spacing: -0.025em; }
+:root[data-theme="light"] .ks-page .ui-modal {
+  background: #fffaf7;
+  border-color: rgb(34 17 19 / 0.28);
+  box-shadow: 0 18px 44px rgb(34 17 19 / 0.28);
+}
+
+/* ---------- Filter chips: landing pill family ---------- */
+.ks-toolbar .ui-seg {
+  gap: var(--space-1);
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.ks-toolbar .ui-seg > button {
+  height: var(--control-h-md);
+  padding: 0 var(--space-4);
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: var(--radius-pill);
+  background: rgb(245 235 230 / 0.03);
+  color: rgb(245 235 230 / 0.64);
+  font: 500 var(--text-xs)/1 var(--font-ui);
+}
+.ks-toolbar .ui-seg > button:hover { color: #f5ebe6; }
+.ks-toolbar .ui-seg > button[aria-pressed="true"] {
+  background: rgb(224 36 46 / 0.14);
+  border-color: rgb(224 36 46 / 0.45);
+  color: #f5ebe6;
+}
+:root[data-theme="light"] .ks-toolbar .ui-seg > button {
+  border-color: rgb(34 17 19 / 0.14);
+  background: rgb(34 17 19 / 0.03);
+  color: rgb(34 17 19 / 0.64);
+}
+:root[data-theme="light"] .ks-toolbar .ui-seg > button:hover { color: #221113; }
+:root[data-theme="light"] .ks-toolbar .ui-seg > button[aria-pressed="true"] {
+  background: rgb(195 17 28 / 0.12);
+  border-color: rgb(195 17 28 / 0.45);
+  color: #221113;
+}
+
+/* ---------- Keyboard focus: visible crimson ring, never removed ---------- */
+.ks-page :is(.ui-btn, .ui-icon-btn, .ks-act, .ui-seg > button):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(224 36 46 / 0.55);
+}
+:root[data-theme="light"] .ks-page :is(.ui-btn, .ui-icon-btn, .ks-act, .ui-seg > button):focus-visible {
+  box-shadow: 0 0 0 2px rgb(195 17 28 / 0.55);
+}
+
+/* Masked key in the row reads as the same well as the full key box. */
+.ks-page .ks-mask {
+  padding: 2px 6px;
+  border: 1px solid rgb(245 235 230 / 0.13);
+  border-radius: 10px;
+  background: #191214;
+  color: #f5ebe6;
+}
+:root[data-theme="light"] .ks-page .ks-mask {
+  border-color: rgb(34 17 19 / 0.14);
+  background: #f2e7e0;
+  color: #221113;
+}
+
+/* Icon buttons and pick wells follow the 10 px control radius. */
+.ks-page .ui-icon-btn,
+.ks-page .ks-pick { border-radius: 10px; }
+.ks-page .ks-pick {
+  background: #191214;
+  border-color: rgb(245 235 230 / 0.13);
+}
+:root[data-theme="light"] .ks-page .ks-pick {
+  background: #f2e7e0;
+  border-color: rgb(34 17 19 / 0.14);
+}
+
+/* Readout tiles and the page kicker: warm numerals, secondary-tier kicker. */
+.ks-page .ui-tile-on .ui-tile-v { color: var(--ks-ok); }
+.ks-page .ui-tile-off .ui-tile-v { color: var(--ks-err); }
+.ks-page .page-head-kicker { color: var(--text-muted); }
+
+/* Checkboxes keep the single crimson accent in both themes. */
+.ks-page .ui-check > input { accent-color: #e0242e; }
+:root[data-theme="light"] .ks-page .ui-check > input { accent-color: #c3111c; }

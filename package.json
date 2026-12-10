@@ -1,0 +1,11 @@
+{
+  "name": "raprouter-web",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": ["web/*"],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspace web/dashboard && npm run build --workspace web/landing",
+    "typecheck": "npm run typecheck --workspace web/dashboard && npm run typecheck --workspace web/landing"
+  }
+}

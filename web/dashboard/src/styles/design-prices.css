@@ -1,0 +1,146 @@
+/* ============================================================
+   Harga (prices) surface: price form, table and mobile cards.
+   Split from design-config.css so this surface owns its rules.
+   Tokens only; layout via .ui-panel/.ui-table primitives.
+   ============================================================ */
+
+/* ---------- Prices: inline form ---------- */
+.price-form-head .ui-panel-sub { max-width: 62ch; }
+.price-form-actions {
+  display: flex; align-items: center;
+  gap: var(--space-2); flex-wrap: wrap;
+}
+.price-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.price-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.price-field-date { grid-column: span 2; }
+.price-date-row { display: flex; align-items: center; gap: var(--space-2); }
+.price-date-row .ui-input:first-child { flex: 1 1 auto; min-width: 0; }
+.price-time { width: 10.5ch; flex: none; }
+.price-conv {
+  font: 400 var(--text-2xs)/1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.price-conv b { color: var(--text); font-weight: 500; }
+.price-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  flex-wrap: wrap;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+.price-form-hint { flex: 1 1 320px; min-width: 0; }
+.price-form-micro {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Price list */
+.price-list-head .ui-panel-sub { margin-top: var(--space-1); }
+.price-list-head .ui-panel-title { display: inline-flex; align-items: center; gap: var(--space-2); }
+.price-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.price-toolbar .ui-textfield { width: 168px; }
+.price-toolbar .ui-textfield:last-of-type { width: 152px; }
+.price-table th.num, .price-table td.num { padding-right: var(--space-4); }
+.price-table th.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.price-table th:first-child, .price-table td:first-child { padding-left: var(--space-4); }
+.price-table th:last-child, .price-table td:last-child { padding-right: var(--space-4); }
+.price-table tbody tr.is-editing td { background: rgb(var(--accent-rgb) / 0.06); }
+.price-table tbody tr.is-editing td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.price-provider { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
+.price-prov { font-size: var(--text-sm); color: var(--text); }
+.price-model { max-width: 24ch; }
+.price-amt {
+  display: block;
+  font: 500 var(--text-sm)/1.25 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.price-amt-sub {
+  display: block;
+  font: 400 var(--text-2xs)/1.3 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.price-none { color: var(--text-muted); font-family: var(--font-mono); }
+.price-when { white-space: nowrap; }
+.price-col-acts { width: 1%; }
+.price-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.price-act-del:hover { color: var(--danger); background: rgb(var(--danger-rgb) / 0.1); }
+
+@media (max-width: 1180px) {
+  .price-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .price-field-date { grid-column: span 2; }
+}
+@media (max-width: 560px) {
+  .price-grid { grid-template-columns: minmax(0, 1fr); }
+  .price-field-date { grid-column: auto; }
+  .price-toolbar .ui-textfield,
+  .price-toolbar .ui-textfield:last-of-type { width: 100%; }
+  .price-toolbar .ui-btn { width: 100%; }
+}
+
+/* Price table → cards */
+@media (max-width: 900px) {
+  .price-table-wrap { overflow: visible; }
+  .price-table,
+  .price-table tbody,
+  .price-table tr,
+  .price-table td { display: block; width: 100%; }
+  .price-table thead { display: none; }
+  .price-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+    padding: var(--space-4) var(--space-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .price-table tbody tr:last-child { border-bottom: 0; }
+  .price-table tbody tr:hover td { background: transparent; }
+  .price-table td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+    max-width: none;
+  }
+  .price-table td.num { text-align: left; padding-right: 0; }
+  .price-table td.price-provider,
+  .price-table td.price-model,
+  .price-table td.price-when,
+  .price-table td.price-acts { grid-column: 1 / -1; }
+  .price-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--space-1);
+    font: 600 var(--text-2xs)/1.2 var(--font-mono);
+    letter-spacing: var(--label-tracking-caps);
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .price-acts { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2); }
+}

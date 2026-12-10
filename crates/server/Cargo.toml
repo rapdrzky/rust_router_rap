@@ -1,0 +1,54 @@
+[package]
+name = "server"
+description = "Rap Router HTTP server, admin API, and CLI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "raprouter"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time", "sync", "fs", "io-util", "signal"] }
+axum = { workspace = true, features = ["macros", "multipart"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+tower = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tower-http = { workspace = true }
+async-stream = { workspace = true }
+sha2 = { workspace = true }
+pbkdf2 = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+mime = { workspace = true }
+mime_guess = { workspace = true }
+encoding_rs = { workspace = true }
+aes-gcm = { workspace = true }
+urlencoding = { workspace = true }
+figment = { workspace = true }
+ engine = { path = "../engine" }
+ crypto = { path = "../crypto" }
+ store = { path = "../store" }
+ providers = { path = "../providers" }
+
+[dev-dependencies]
+ engine = { path = "../engine", features = ["test-support"] }
+ providers = { path = "../providers", features = ["test-support"] }
+ store = { path = "../store", features = ["test-support"] }

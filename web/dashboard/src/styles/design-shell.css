@@ -1,0 +1,592 @@
+/* ============================================================
+   DASHBOARD SHELL — precision instrument
+   Two layers:
+   - Base rules stay unscoped: the account page (User.svelte)
+     shares these class names and keeps its own layout.
+   - Dashboard refinements scope to .dash-app (Dashboard.svelte).
+   Every value comes from design-tokens.css; hairlines are the
+   only dividers; elevation exists only for overlays; the accent
+   crimson is reserved for active / focus / primary state.
+   ============================================================ */
+
+/* ---------- Load overlay: one gauge, one readout, nothing else ---------- */
+.load-overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: var(--space-5);
+  background: var(--surface-1);
+}
+.load-inner { display: flex; flex-direction: column; align-items: center; gap: var(--space-5); text-align: center; }
+.load-copy { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: min(320px, 72vw); }
+.load-title {
+  font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.load-track { width: 100%; height: 6px; border-radius: var(--radius-pill); background: var(--surface-3); overflow: hidden; }
+.load-track > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-base) var(--ease); }
+.load-hint { font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-muted); max-width: 40ch; }
+.load-ring { position: relative; width: 96px; height: 96px; --pct: 1; }
+.load-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.load-ring circle { fill: none; stroke-width: 3; }
+.load-ring-track { stroke: var(--line); }
+.load-ring-bar {
+  stroke: var(--accent);
+  stroke-dasharray: 326.73;
+  stroke-dashoffset: calc(326.73 - (326.73 * var(--pct) / 100));
+  transition: stroke-dashoffset var(--dur-slow) var(--ease);
+}
+.load-ring-pct {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: 500 var(--text-lg)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+
+/* ---------- Toasts: a hairline panel, a 4px drain bar, a quiet close ---------- */
+.toast-container {
+  position: fixed; bottom: var(--space-5); right: var(--space-5); z-index: var(--z-toast);
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2);
+  width: min(400px, calc(100vw - var(--space-9))); pointer-events: none;
+}
+.toast {
+  --toast-accent: var(--accent);
+  pointer-events: auto; position: relative; overflow: hidden;
+  display: grid; grid-template-columns: 4px minmax(0, 1fr) 24px;
+  align-items: start; column-gap: var(--space-3);
+  width: 100%; padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface-0); box-shadow: var(--shadow-float);
+  color: var(--text);
+  animation: toastIn var(--dur-slow) var(--ease) both;
+}
+.toast-success { --toast-accent: var(--ok); border-color: rgb(var(--ok-rgb) / 0.35); }
+.toast-error { --toast-accent: var(--danger); border-color: rgb(var(--danger-rgb) / 0.4); }
+.toast-info { --toast-accent: var(--accent); border-color: rgb(var(--accent-rgb) / 0.3); }
+.toast-dot { width: 4px; height: 4px; margin-top: var(--space-2); border-radius: var(--radius-xs); background: var(--toast-accent); flex: none; }
+.toast-main { min-width: 0; padding-top: 1px; }
+.toast-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-xs); }
+.toast-title { font-size: var(--text-sm); font-weight: 600; line-height: var(--leading-sm); color: var(--text); }
+.toast-msg { margin-top: var(--space-1); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.toast-close {
+  width: 24px; height: 24px; margin: var(--space-1) var(--space-1) 0 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.toast-close:hover { background: var(--surface-3); color: var(--text); }
+/* Track + drain bar: one 2px hairline channel, the bar drains left to right. */
+.toast::after {
+  content: ''; position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-2);
+  height: 2px; border-radius: var(--radius-xs);
+  background: rgb(var(--line-rgb) / 0.12);
+}
+.toast-bar {
+  position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-2);
+  height: 2px; border-radius: var(--radius-xs); transform-origin: left center;
+  background: var(--toast-accent);
+}
+.toast-bar.draining { animation: toastDrain var(--toast-life, 4000ms) linear forwards; }
+/* Hovering or focusing any toast holds every drain bar, one shared pause clock. */
+.toast:hover .toast-bar,
+.toast:focus-within .toast-bar,
+.toast-container:hover .toast-bar,
+.toast-container:focus-within .toast-bar { animation-play-state: paused; }
+.toast.leaving { animation: toastOut var(--dur-base) var(--ease) forwards; pointer-events: none; }
+.toast.leaving .toast-bar { animation-play-state: paused; }
+@keyframes toastIn {
+  from { opacity: 0; transform: translate3d(var(--space-4), 2px, 0) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toastOut {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(var(--space-6), 0, 0) scale(0.97); }
+}
+@keyframes toastDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* ---------- Confirm dialog: one icon chip, one question, two actions ---------- */
+.confirm-overlay {
+  position: fixed; inset: 0; background: var(--scrim);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  z-index: var(--z-confirm);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--space-5);
+  animation: shell-scrim-in var(--dur-base) var(--ease);
+}
+.confirm-box {
+  position: relative; overflow: hidden;
+  width: min(440px, 100%);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  background: var(--surface-0); box-shadow: var(--shadow-float);
+  animation: confirm-in var(--dur-base) var(--ease);
+}
+.confirm-head { display: flex; align-items: center; gap: var(--space-3); }
+.confirm-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; flex: none; border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: rgb(var(--danger-rgb) / 0.1);
+  border: 1px solid rgb(var(--danger-rgb) / 0.3);
+}
+.confirm-icon[data-tone="primary"] {
+  color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+  border-color: rgb(var(--accent-rgb) / 0.3);
+}
+.confirm-icon svg { display: block; width: 14px; height: 14px; }
+.confirm-title { font-size: var(--text-md); font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+.confirm-msg { margin-top: var(--space-3); font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--text-muted); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-5); }
+.confirm-actions > .ui-btn { min-height: var(--control-h); min-width: 96px; }
+@keyframes confirm-in {
+  from { opacity: 0; transform: translateY(var(--space-1)) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Shared overlay pieces ---------- */
+@keyframes shell-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+/* Elevation belongs to overlays only; a card never carries a shadow. */
+[role="dialog"] { box-shadow: var(--shadow-float); }
+
+/* Keyboard hint chip: mono, hairline, neutral. */
+.kbd {
+  display: inline-block; padding: 1px var(--space-1); border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  font: 400 var(--text-2xs)/1 var(--font-mono); color: var(--text-muted);
+}
+
+/* Skip link: off-canvas until focused, then it lands top-left. */
+.skip-link {
+  position: absolute; left: var(--space-2); top: var(--space-2); z-index: var(--z-modal-top);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid rgb(var(--accent-rgb) / 0.5);
+  border-radius: var(--radius-sm); background: var(--surface-0);
+  color: var(--text); font-size: var(--text-sm); font-weight: 600;
+  transform: translateY(-200%); transition: transform var(--dur-fast) var(--ease);
+}
+.skip-link:focus-visible { transform: none; outline: var(--focus-width) solid var(--accent); outline-offset: 1px; }
+
+/* Focus contract reinforcement: focusable divs keep a visible ring. */
+[role="button"]:focus-visible, [tabindex]:focus-visible {
+  outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset);
+}
+
+/* ---------- Topbar base: hidden on desktop, a strip on mobile ---------- */
+.topbar {
+  position: relative;
+  display: none; height: var(--topbar-h);
+  background: rgb(var(--surface-0-rgb) / 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+  z-index: 5;
+}
+/* One identity motif: the landing nav's crimson gradient hairline. */
+.topbar::after {
+  content: '';
+  position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, transparent 8%, rgb(224 36 46 / 0.5) 32%, rgb(245 235 230 / 0.16) 50%, rgb(224 36 46 / 0.5) 68%, transparent 92%);
+  opacity: 0.7; pointer-events: none;
+}
+.topbar-brand {
+  font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-muted); white-space: nowrap;
+}
+.topbar-context {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-sm); font-weight: 500; color: var(--text);
+}
+.topbar-spacer { flex: 1; }
+.band-toggle { display: none; width: var(--tap-min); height: var(--tap-min); }
+.band-backdrop { display: none; }
+.topbar .ui-icon-btn {
+  width: var(--control-h-md); height: var(--control-h-md);
+  border-color: var(--line-strong);
+  background: linear-gradient(180deg, rgb(var(--line-rgb) / 0.055), rgb(var(--line-rgb) / 0.015));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.topbar .ui-icon-btn:hover {
+  background: linear-gradient(180deg, rgb(var(--line-rgb) / 0.09), rgb(var(--line-rgb) / 0.03));
+  border-color: rgb(var(--line-rgb) / 0.45);
+}
+
+@media (max-width: 768px) {
+  .topbar { display: flex; }
+  .topbar-context { margin-left: var(--space-1); }
+  /* The account page's drawer trigger: without this rule the button was
+     display:none forever and the mobile drawer had no opener. */
+  .band-toggle { display: inline-flex; align-items: center; justify-content: center; }
+}
+
+/* ---------- Rail: a fixed panel, a hairline seam, no shadow ---------- */
+.band {
+  position: relative; z-index: 3; flex: 0 0 var(--rail-w);
+  width: var(--rail-w); min-width: 0;
+  background: rgb(var(--surface-0-rgb) / 0.92);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-right: 1px solid var(--line);
+}
+
+/* Band head: one mark, one wordmark, one control on a baseline. */
+.band-head {
+  display: flex; align-items: center; gap: var(--space-2);
+  min-height: 72px; padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line-soft);
+}
+.band-head > svg, .band-head > img { flex: none; }
+.band-wordmark { min-width: 0; }
+.band-wordmark span {
+  font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text); white-space: nowrap;
+}
+/* Square quiet action that lives in the band head (account page). */
+.band-head .band-foot-ico { flex: none; width: var(--control-h); height: var(--control-h); }
+
+/* Account page group label: a plain caps line, not a control. */
+.band-group-label {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-3); padding: 0 var(--space-3) var(--space-1);
+  font: 600 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-muted);
+  pointer-events: none; user-select: none;
+}
+.band-group-label:first-child { margin-top: var(--space-1); }
+.band-group-label svg { flex: none; opacity: 0.7; }
+
+/* ---------- Navigation: caps group labels, quiet items, one accent tick ---------- */
+.band-nav {
+  overflow-x: hidden;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-rgb) / 0.32) transparent;
+}
+.band-nav::-webkit-scrollbar { display: block; width: 6px; }
+.band-nav::-webkit-scrollbar-thumb { background: rgb(var(--line-rgb) / 0.32); border: 0; }
+/* One shared item rhythm for both pages; the active state reads through
+   a single accent tick on the left seam, never a full panel tint. */
+.band-nav .tick-sub {
+  display: flex; align-items: center; gap: var(--space-2);
+  width: 100%; min-height: 36px; padding: 0 var(--space-3);
+  border: 1px solid transparent; border-radius: var(--radius-control);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  text-align: left; font-family: inherit;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tick-ico {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; color: var(--text-muted);
+  transition: color var(--dur-fast) var(--ease);
+}
+.tick-off:hover { color: var(--text); background: rgb(var(--line-rgb) / 0.06); }
+.tick-off:hover .tick-ico { color: var(--text); }
+.tick-on {
+  color: var(--text);
+  background: rgb(var(--line-rgb) / 0.05);
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.tick-on .tick-ico { color: var(--text); }
+.tick-on .tick-label { font-weight: 600; }
+/* Live-count chip on a nav item: real data only, tabular mono. */
+.tick-badge {
+  flex: none; padding: 1px var(--space-2); border-radius: var(--radius-pill);
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text); background: var(--accent-soft);
+}
+
+/* ---------- Rail foot: endpoint well + two quiet icon actions ---------- */
+.band-foot {
+  padding: var(--space-3) var(--space-3) var(--space-4);
+  background: rgb(var(--surface-0-rgb) / 0.92);
+  border-top: 1px solid var(--line);
+}
+.band-endpoint {
+  display: block; width: 100%; min-width: 0;
+  padding: var(--space-2) var(--space-3); text-align: left;
+  border: 1px solid var(--line); border-radius: var(--radius-control);
+  background: var(--surface-1); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.band-endpoint:hover { border-color: var(--line-strong); background: var(--surface-3); }
+.band-endpoint:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: 1px; }
+.band-endpoint-ico { display: none; color: var(--text-muted); }
+.band-endpoint:hover .band-endpoint-ico { color: var(--text); }
+.band-endpoint-text {
+  font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-faint);
+}
+.band-endpoint:hover .band-endpoint-text { color: var(--text-muted); }
+/* The URL is data: mono, tabular, muted tier (never faint on a light tier). */
+.band-endpoint-url {
+  margin-top: var(--space-1);
+  font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono);
+  font-variant-numeric: tabular-nums; color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.band-foot-row { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.band-foot-ico {
+  flex: 1; height: var(--control-h-sm);
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.band-foot-ico:hover { color: var(--text); background: var(--surface-3); }
+/* Logout is the last action in the row: it gets the danger hover. */
+.band-foot-row > button:last-child:hover { color: var(--danger); background: rgb(var(--danger-rgb) / 0.08); }
+
+/* ---------- Mobile: the rail becomes a modal sheet ---------- */
+@media (max-width: 768px) {
+  .band {
+    position: fixed; inset: 0 auto 0 0; z-index: var(--z-sheet);
+    width: var(--rail-w-sheet); flex-basis: var(--rail-w-sheet);
+    transform: translateX(-100%);
+    transition: transform var(--dur-base) var(--ease), visibility 0s linear var(--dur-base);
+    box-shadow: var(--shadow-float);
+    visibility: hidden;
+  }
+  .band.band-open {
+    transform: translateX(0); visibility: visible;
+    transition: transform var(--dur-base) var(--ease);
+  }
+  .band-nav { -webkit-overflow-scrolling: touch; padding-bottom: var(--space-5); }
+  /* The endpoint well keeps its copy; the icon actions stack into a
+     column beside it, and every tap target in the sheet reaches 44px. */
+  .band-foot {
+    display: flex; flex-direction: row; align-items: stretch; gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-5);
+  }
+  .band-endpoint { flex: 1 1 auto; min-height: var(--tap-min); }
+  .band-foot-row { margin-top: 0; flex: 0 0 auto; flex-direction: column; align-items: center; gap: var(--space-1); }
+  .band-foot-ico { flex: 0 0 auto; width: var(--tap-min); height: var(--tap-min); }
+  .band-nav .tick-sub { min-height: var(--tap-min); }
+}
+
+/* ---------- Collapsed rail (>=769px): the 52px strip ---------- */
+/* Same-element class (account page) or the html mirror (dashboard). */
+@media (min-width: 769px) {
+  .band.band-collapsed,
+  html.band-collapsed .band { width: var(--rail-w-collapsed); flex-basis: var(--rail-w-collapsed); }
+  .band-collapsed .band-head {
+    flex-direction: row; gap: 0; padding: var(--space-2) 2px; justify-content: center;
+  }
+  .band-collapsed .band-head > svg, .band-collapsed .band-head > img { display: none; }
+  .band-collapsed .band-head .band-foot-ico { flex: none; width: 24px; height: 24px; }
+  .band-collapsed .band-nav .tick-sub {
+    justify-content: center; padding-left: 0; padding-right: 0; gap: 0;
+    position: relative; overflow: hidden;
+  }
+  .band-collapsed .band-nav .menu-parent {
+    justify-content: center; padding-left: 0; padding-right: 0; gap: 0;
+  }
+  .band-collapsed .band-nav .menu-parent > svg:first-child,
+  .band-collapsed .band-nav .menu-parent .menu-caret { display: none; }
+  .band-collapsed .tick-label { max-width: 0; opacity: 0; white-space: nowrap; overflow: hidden; }
+  .band-collapsed .tick-ico { margin: 0 auto; }
+  .band-collapsed .tick-badge {
+    position: absolute; top: 5px; right: 5px;
+    width: 6px; height: 6px; padding: 0; border-radius: var(--radius-pill);
+    font-size: 0; overflow: hidden;
+  }
+  .band-collapsed .band-endpoint {
+    display: flex; align-items: center; justify-content: center;
+    height: var(--control-h); padding: 0;
+  }
+  .band-collapsed .band-endpoint-ico { display: block; }
+  .band-collapsed .band-foot-row { flex-direction: column; margin-top: var(--space-1); align-items: center; }
+  .band-collapsed .band-foot-ico { width: 100%; flex: 0 0 auto; height: 36px; }
+  .band-collapsed .band-foot .tick-sub {
+    justify-content: center; padding-left: 0; padding-right: 0; gap: 0;
+  }
+  .band-collapsed .band-foot .tick-label { display: none; }
+  .band-collapsed .band-foot .tick-ico { margin: 0 auto; }
+  /* The handle: a 3px hairline tab on the seam, an icon only on hover. */
+  .band-collapse {
+    position: absolute; z-index: 40;
+    top: var(--space-11); right: 0;
+    transform: translate(50%, 0);
+    width: 20px; height: 32px; padding: 0;
+    border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: transparent;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .band-collapse::before {
+    content: ""; position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px; height: 22px; border-radius: var(--radius-xs);
+    background: var(--line-strong); opacity: 0.9;
+  }
+  .band-collapse svg { position: relative; z-index: 1; }
+  .band-collapse:hover { color: var(--text); background: var(--surface-3); }
+  .band-collapse:hover::before { opacity: 0; }
+  .band-collapse:focus-visible {
+    outline: none; box-shadow: var(--focus-ring);
+    color: var(--text); background: var(--surface-3);
+  }
+  .band-collapse:focus-visible::before { opacity: 0; }
+  .band-collapse-icon { transition: transform var(--dur-base) var(--ease); }
+  .band-collapsed .band-collapse-icon { transform: rotate(180deg); }
+}
+
+/* ---------- Board rhythm ---------- */
+main.board {
+  min-width: 0; background: transparent;
+  padding: var(--space-6) var(--gutter-board) var(--space-16);
+  scrollbar-gutter: stable;
+}
+main.board > #board { width: min(100%, var(--board-max)); margin-inline: auto; }
+main.board-fill { padding: var(--space-6) var(--gutter-board) var(--space-6); display: flex; flex-direction: column; }
+main.board-fill > #board { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Between 769 and 900px the rail keeps its normal width; only the board
+   padding narrows. The <=768px sheet above owns the narrow overlay. */
+@media (min-width: 769px) and (max-width: 900px) {
+  main.board { padding-inline: var(--space-5); }
+}
+@media (max-width: 768px) {
+  main.board { padding: var(--space-5) var(--space-4) var(--space-12); }
+  main.board-fill { padding: var(--space-3) var(--space-4); }
+}
+@media (max-width: 480px) {
+  main.board, main.board-fill { padding: var(--space-4) var(--space-3) var(--space-8); }
+}
+
+/* ---------- Motion off: one switch, every shell animation ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .load-ring-bar, .load-track > span { transition: none; }
+  .toast, .confirm-box, .confirm-overlay,
+  .band-backdrop.band-backdrop-on, .band { animation: none; }
+}
+
+/* ============================================================
+   DASHBOARD SHELL (.dash-app) — the instrument panel
+   ============================================================ */
+
+/* Skip-link target: the board shows the ring inset so it is not clipped. */
+.dash-app main.board:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: -2px; }
+.dash-app .skip-link { z-index: calc(var(--z-sheet) + 1); }
+.dash-app main.board { scroll-behavior: smooth; }
+/* Keyboard focus inside dropdowns: a background highlight alone is not a ring. */
+.ui-menu > button:focus-visible { box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.45); }
+
+/* ---------- Palette: one centered box, the box owns the elevation ---------- */
+.palette-layer {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 12vh var(--space-4) var(--space-4);
+}
+.palette-box {
+  width: min(560px, 100%);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-0);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  animation: palette-in var(--dur-base) var(--ease);
+}
+.palette-box:focus-within { box-shadow: var(--shadow-float), var(--focus-ring); }
+.palette-input-wrap {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.palette-search-ico { flex: none; color: var(--text-muted); }
+.palette-input {
+  flex: 1; min-height: var(--control-h); min-width: 0;
+  border: 0; outline: 0;
+  background: transparent; color: var(--text);
+  font: 400 var(--text-md)/var(--leading-md) var(--font-ui);
+}
+.palette-input:focus,
+.palette-input:focus-visible { outline: none; }
+.palette-input::placeholder { color: var(--text-muted); }
+.palette-kbd {
+  flex: none;
+  border: 1px solid var(--line); border-radius: var(--radius-xs);
+  background: var(--surface-1);
+  font: 400 var(--text-2xs)/1 var(--font-mono); color: var(--text-muted);
+}
+.palette-list { max-height: 340px; overflow-y: auto; padding: var(--space-2); }
+.palette-item {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: 40px; padding: var(--space-2) var(--space-3);
+  border: 0; border-radius: var(--radius-md);
+  background: transparent; cursor: pointer; min-width: 0;
+  font-family: inherit; text-align: left; width: 100%;
+  transition: background var(--dur-fast) var(--ease);
+}
+.palette-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Selection: a crimson soft wash and one accent tick on the left seam. */
+.palette-item.is-on {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.palette-item-type {
+  flex: none; min-width: 40px; height: 22px; padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 500 var(--text-2xs)/1 var(--font-mono); letter-spacing: var(--label-tracking-caps);
+  text-transform: uppercase; color: var(--text-muted);
+  background: rgb(var(--surface-3-rgb) / 0.7);
+}
+.palette-item.is-on .palette-item-type { color: var(--text); }
+.palette-item-main { min-width: 0; flex: 1; }
+.palette-item-label { font-size: var(--text-sm); font-weight: 500; color: var(--text); }
+.palette-item-sub { font-size: var(--text-xs); color: var(--text-muted); margin-top: 2px; }
+.palette-foot {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  font: 500 var(--text-2xs)/1 var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.palette-foot > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.palette-empty {
+  padding: var(--space-6) var(--space-4); text-align: center;
+  font-size: var(--text-sm); color: var(--text-muted);
+}
+@keyframes palette-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.992); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 480px) {
+  .palette-layer { padding-top: 8vh; }
+  .palette-list { max-height: min(52vh, 340px); }
+}
+
+/* ---------- Confirm dialog: mobile sheet form ---------- */
+@media (max-width: 480px) {
+  .confirm-overlay { padding: var(--space-3); align-items: flex-end; }
+  .confirm-box { width: 100%; padding: var(--space-4) var(--space-4) var(--space-5); }
+  .confirm-actions { flex-direction: column-reverse; }
+  .confirm-actions > .ui-btn { width: 100%; min-height: var(--tap-min); }
+}
+
+/* ---------- Load overlay: small-screen sizing ---------- */
+@media (max-width: 480px) {
+  .load-inner { gap: var(--space-4); }
+  .load-ring { width: 80px; height: 80px; }
+}
+
+/* ---------- Touch contract: 44px targets on coarse pointers ---------- */
+@media (hover: none) and (pointer: coarse) {
+  .band-foot-ico { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .band-collapse { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .palette-item { min-height: var(--tap-min); }
+  .palette-input { min-height: var(--tap-min); }
+  .toast { grid-template-columns: 4px minmax(0, 1fr) var(--tap-min); }
+  .toast-close {
+    width: var(--tap-min); height: var(--tap-min); margin: 0;
+  }
+}

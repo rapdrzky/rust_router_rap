@@ -1,0 +1,39 @@
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "Unicode-TOU",
+    "0BSD",
+]
+allow-osi-approved = false
+allow-fsf-libre = false
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = true
+wildcards = true
+highlight = "all"
+
+[bans.deny]
+# avoid old/unmaintained crates
+# "chrono" = { version = "< 0.4.19" }
+
+[advisories]
+db-url = "https://github.com/RustSec/advisory-db.git"
+db-path = "advisory-db"
+ignore = []
+yanked = true
+
+[format]
+license = "json"

@@ -1,0 +1,144 @@
+/* ============================================================
+   Pengambilan (fetching) surface: endpoint form, model probe
+   list, progress readout.
+   ============================================================ */
+/* Two fields share one baseline row on wide screens; the hairline card head
+   above the form is the only divider between the label block and the page. */
+.fetch-page-head { align-items: flex-end; }
+.fetch-page-head .ui-page-sub { max-width: 52ch; }
+/* Cards on this surface take the landing 14px panel radius. */
+.fetch-page .ui-card { border-radius: 14px; }
+
+/* Status dot, landing pattern: 7 px round LED. The soft crimson ring marks
+   only a live reading; idle stays muted without glow; a failed probe is the
+   hollow dot (transparent fill, ivory border) with crimson text beside it. */
+.fetch-page .ui-status::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.16);
+}
+.fetch-page .ui-status-idle::before {
+  background: var(--text-faint);
+  box-shadow: none;
+}
+.fetch-page .ui-status-danger::before {
+  background: transparent;
+  border: 1px solid var(--text);
+  box-shadow: none;
+}
+.fetch-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.fetch-endpoint-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.fetch-form-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+/* The model card head keeps title + sub left, actions right, one baseline. */
+.fetch-models-head { align-items: center; gap: var(--space-4); }
+.fetch-models-id { min-width: 0; }
+.fetch-models-sub { margin-top: var(--space-1); color: var(--text-muted); font-size: var(--text-xs); }
+.fetch-models-card .ui-card-body { padding-top: var(--space-4); }
+.fetch-models-body { min-width: 0; }
+
+/* Summary + progress: numeric readout in mono, hairline-separated segments. */
+.fetch-progress-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.fetch-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 180px;
+}
+.pf-pct { flex: none; font-size: var(--text-xs); color: var(--text-muted); }
+.fetch-models-list {
+  max-height: min(52vh, 560px);
+  overflow-y: auto;
+}
+/* Probe rows: status is a square LED + text via .ui-status; latency and
+   context read as tabular mono. Hover stays quiet, the row never tints. */
+.pf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  transition: background var(--dur-fast) var(--ease);
+}
+.pf-row:hover { background: rgb(var(--surface-3-rgb) / 0.35); }
+.pf-row > .ui-btn { margin-left: auto; }
+.fetch-row-cta { flex: none; min-width: 64px; }
+
+.fetch-row-id { flex: 1 1 100%; min-width: 0; }
+.fetch-row-name { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fetch-row-sub { font-size: var(--text-xs); line-height: var(--leading-xs); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fetch-row-ctx { flex: none; font-size: var(--text-xs); white-space: nowrap; }
+
+/* Provider prefix chip: quiet mono tag, never a colored badge. */
+.pf-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: rgb(var(--surface-3-rgb) / 0.4);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+/* Loading silhouette mirrors the live row: name + sub, meta readout, CTA. */
+.pf-skel { display: flex; flex-direction: column; }
+.pf-skel-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-1);
+}
+.pf-skel-id { flex: 1 1 0; min-width: 0; }
+.pf-skel-id .skeleton { display: block; margin-top: var(--space-1); }
+.pf-skel-id .skeleton:first-child { margin-top: 0; }
+.pf-skel-meta { width: 72px; height: 20px; flex: none; }
+.pf-skel-cta { width: 56px; height: 30px; flex: none; }
+
+/* Wide screens: one line per row; the CTA pins to the end, the id block
+   takes the remaining space. Mobile wraps the CTA onto its own line. */
+@media (min-width: 481px) {
+  .pf-row { flex-wrap: nowrap; }
+  .pf-row .fetch-row-id { flex: 1 1 auto; }
+  .pf-row .pf-tag { flex: none; }
+  .pf-row > .ui-btn { margin-left: auto; }
+}
+@media (max-width: 768px) {
+  .fetch-models-head { align-items: flex-start; flex-direction: column; gap: var(--space-3); }
+  .fetch-models-head .ui-page-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .fetch-fields { grid-template-columns: 1fr; }
+  .fetch-endpoint-form .ui-btn { width: 100%; justify-content: center; min-height: 44px; }
+  .fetch-models-head .ui-page-actions { justify-content: space-between; }
+  .fetch-models-head .ui-page-actions > .ui-btn { flex: 1; justify-content: center; min-height: 40px; }
+  .pf-row { min-height: 60px; }
+  .pf-row > .ui-btn { min-height: 40px; }
+}
+/* Coarse pointers: row CTA reaches the 44px tap minimum; the row itself
+   stays a comfortable target with its 56px minimum height. */
+@media (hover: none) and (pointer: coarse) {
+  .pf-row { min-height: var(--tap-min); }
+  .pf-row > .ui-btn { min-height: var(--tap-min); }
+}

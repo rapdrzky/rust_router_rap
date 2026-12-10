@@ -1,0 +1,24 @@
+# Rap Router robots policy — public landing is indexable.
+# Dashboard & API paths are excluded from indexing.
+User-agent: *
+Allow: /
+Disallow: /v1/
+Disallow: /api/
+Disallow: /ringkasan
+Disallow: /provider
+Disallow: /pengambilan
+Disallow: /proxy
+Disallow: /kunci-api
+Disallow: /secretrap
+Disallow: /secretpi
+Disallow: /prompt
+Disallow: /footer
+Disallow: /playground
+Disallow: /raplay
+Disallow: /rapsis
+Disallow: /pengaturan
+Disallow: /settings
+Disallow: /spoof
+Disallow: /rapiariep
+
+Sitemap: https://router.rapzky.dev/sitemap.xml

@@ -1,0 +1,30 @@
+[package]
+name = "providers"
+description = "Upstream provider adapters and retry/fallback proxy for Rap Router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "net", "io-util"] }
+axum = { workspace = true, features = ["macros", "multipart"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+async-stream = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+ engine = { path = "../engine" }
+ crypto = { path = "../crypto" }
+ store = { path = "../store" }
+
+[features]
+test-support = []

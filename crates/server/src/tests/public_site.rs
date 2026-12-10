@@ -1,0 +1,227 @@
+use super::common::*;
+use crate::transport::api::public_site::{self, LogsQuery};
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::StatusCode;
+use providers::router::RoutingEngine;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+fn peer() -> ConnectInfo<SocketAddr> {
+    ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 43100)))
+}
+
+#[tokio::test]
+async fn status_reports_server_uptime_and_run_history() {
+    let pool = test_db("public-status").await;
+    sqlx::query(
+        "INSERT INTO providers (id, name, type, api_key, priority_weight) VALUES (81, 'p', 'mock', 'k', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO server_runs (id, started_at, last_seen_at, stopped_at) VALUES \
+         ('old', datetime('now', '+7 hours', 'start of day', '-3 days'), \
+                 datetime('now', '+7 hours', 'start of day', '-3 days', '+12 hours'), \
+                 datetime('now', '+7 hours', 'start of day', '-3 days', '+12 hours')), \
+         ('live', datetime('now', '+7 hours', '-1 hour'), datetime('now', '+7 hours'), NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let shared = Arc::new(pool);
+    let engine = Arc::new(RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let state = app_state(&shared, engine);
+
+    let (status, body) = response_parts(public_site::status(State(state), peer())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "operational");
+    assert_eq!(body["data"]["db_ok"], true);
+    assert_eq!(body["data"]["providers_configured"], 1);
+    assert!(body["data"]["uptime_secs"].as_u64().is_some());
+    assert_eq!(
+        body["data"]["started_at"]
+            .as_str()
+            .unwrap_or_default()
+            .len(),
+        19,
+        "the live run's start is reported for the current process"
+    );
+    assert!(
+        body["data"]["requests_24h"].is_null(),
+        "request metrics moved to the logs page"
+    );
+    let days = body["data"]["days"].as_array().unwrap();
+    assert_eq!(days.len(), 30, "history covers 30 WIB days");
+    let oldest = &days[0];
+    assert_eq!(
+        oldest["unknown_secs"], 86_400,
+        "days before the first run are unknown, not down"
+    );
+    let three_days_ago = &days[days.len() - 4];
+    assert_eq!(three_days_ago["up_secs"], 12 * 3_600);
+    assert_eq!(three_days_ago["down_secs"], 12 * 3_600);
+    let today = &days[days.len() - 1];
+    assert_eq!(today["up_secs"], 3_600, "the live run counts up to now");
+}
+
+#[tokio::test]
+async fn logs_filter_by_status_period_and_search() {
+    let pool = test_db("public-logs").await;
+    sqlx::query(
+        "INSERT INTO usage_logs \
+         (id, timestamp, model_requested, model_actual, provider_name, prompt_tokens, \
+          completion_tokens, cached_tokens, latency_ms, ttft_ms, status_code, is_stream) \
+         VALUES \
+         ('req_ok', datetime('now', '+7 hours'), 'gpt', 'gpt-4o', 'openai', 100, 20, 5, 120, 40, 200, 1), \
+         ('req_429', datetime('now', '+7 hours'), 'gpt', 'gpt-4o', 'openai', 50, 0, 0, 80, NULL, 429, 0), \
+         ('req_500', datetime('now', '+7 hours'), 'claude', 'claude-3', 'anthropic', 30, 0, 0, 200, NULL, 500, 0), \
+         ('req_old', datetime('now', '+7 hours', '-3 days'), 'gpt', 'gpt-4o', 'openai', 10, 5, 0, 90, NULL, 200, 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let shared = Arc::new(pool);
+    let engine = Arc::new(RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let state = app_state(&shared, engine);
+
+    let (status, body) = response_parts(public_site::logs(
+        State(state.clone()),
+        peer(),
+        Query(LogsQuery {
+            limit: Some(10),
+            offset: None,
+            period: Some("24h".into()),
+            status: Some("4xx".into()),
+            q: None,
+        }),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["data"][0]["status_code"], 429);
+    assert!(body["data"][0]["timestamp"].as_str().is_some());
+    assert_eq!(body["data"][0]["ttft_ms"], serde_json::Value::Null);
+    assert!(
+        body["data"][0]["id"].is_null() && body["data"][0]["key_masked"].is_null(),
+        "request ids and keys stay out of the public payload"
+    );
+
+    let (_, body) = response_parts(public_site::logs(
+        State(state.clone()),
+        peer(),
+        Query(LogsQuery {
+            limit: Some(10),
+            offset: None,
+            period: Some("all".into()),
+            status: Some("all".into()),
+            q: Some("openai".into()),
+        }),
+    ))
+    .await;
+    assert_eq!(body["total"], 3);
+    let first = &body["data"][0];
+    assert_eq!(
+        (first["status_code"].clone(), first["prompt_tokens"].clone()),
+        (serde_json::json!(200), serde_json::json!(100)),
+        "rows are newest first"
+    );
+    assert_eq!(first["completion_tokens"], 20);
+    assert_eq!(first["cached_tokens"], 5);
+    assert_eq!(first["ttft_ms"], 40);
+    let rate_limited = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["status_code"] == 429)
+        .unwrap();
+    assert_eq!(rate_limited["prompt_tokens"], 50);
+    assert_eq!(rate_limited["completion_tokens"], 0);
+    assert_eq!(rate_limited["cached_tokens"], 0);
+
+    let (_, body) = response_parts(public_site::logs(
+        State(state),
+        peer(),
+        Query(LogsQuery {
+            limit: Some(1),
+            offset: Some(1),
+            period: Some("all".into()),
+            status: Some("all".into()),
+            q: None,
+        }),
+    ))
+    .await;
+    assert_eq!(body["total"], 4);
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["has_more"], true);
+}
+
+#[tokio::test]
+async fn bansos_key_is_only_public_when_explicitly_configured() {
+    let _guard = super::ENV_LOCK.lock().await;
+    let previous = std::env::var_os("RR_BANSOS_PUBLIC_KEY");
+    unsafe { std::env::remove_var("RR_BANSOS_PUBLIC_KEY") };
+
+    let pool = test_db("public-bansos").await;
+    let shared = Arc::new(pool);
+    let engine = Arc::new(RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let state = app_state(&shared, engine);
+
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["available"], false);
+    assert_eq!(body["data"]["reason"], "not_configured");
+
+    let key = "rr_bankey_0123456789abcdef0123456789abcdef";
+    sqlx::query(
+        "INSERT INTO api_keys \
+         (id, key_hash, name, is_active, rpm, daily_quota, concurrency, token_limit, key_prefix) \
+         VALUES ('k1', ?, 'community', 1, 10, 50, 2, 5000, 'rr_bankey*********')",
+    )
+    .bind(engine::auth::hash_key(key))
+    .execute(&*shared)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO usage_logs \
+         (id, timestamp, model_requested, model_actual, provider_name, prompt_tokens, \
+          completion_tokens, latency_ms, status_code, key_id) \
+         VALUES \
+         ('u1', datetime('now', '+7 hours'), 'm', 'm', 'p', 10, 20, 50, 200, 'k1'), \
+         ('u_before', datetime('now', '+7 hours', 'start of day', '-1 hour'), 'm', 'm', 'p', 100, 100, 50, 200, 'k1'), \
+         ('u_after', datetime('now', '+7 hours', 'start of day', '+1 hour'), 'm', 'm', 'p', 1, 1, 50, 200, 'k1')",
+    )
+    .execute(&*shared)
+    .await
+    .unwrap();
+
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["available"], false);
+    assert_eq!(body["data"]["reason"], "not_published");
+    assert_eq!(body["data"]["active_keys"], 1);
+
+    unsafe { std::env::set_var("RR_BANSOS_PUBLIC_KEY", key) };
+    let (status, body) = response_parts(public_site::bansos(State(state), peer())).await;
+    unsafe {
+        match previous {
+            Some(value) => std::env::set_var("RR_BANSOS_PUBLIC_KEY", value),
+            None => std::env::remove_var("RR_BANSOS_PUBLIC_KEY"),
+        }
+    }
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["available"], true);
+    assert_eq!(body["data"]["key"], key);
+    assert_eq!(body["data"]["limits"]["rpm"], 10);
+    assert_eq!(body["data"]["limits"]["daily_quota"], 50);
+    assert_eq!(
+        body["data"]["usage"]["requests_today"], 2,
+        "WIB midnight is the cutoff; yesterday 23:00 must not count"
+    );
+    assert_eq!(body["data"]["usage"]["tokens_today"], 32);
+}

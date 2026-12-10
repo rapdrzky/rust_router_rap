@@ -1,0 +1,432 @@
+/* ==========================================================================
+   Tab Ringkasan. Bahasa desain landing: kicker badge mono caps, judul
+   display besar dengan aksen crimson, lede muted, metrik sebagai tile
+   (.metric landing), kartu dengan head terpisah dari body, tabel di dalam
+   table-card yang bisa digeser. Semua nilai memakai token design-tokens.css;
+   kelas dasar dari design-primitives.css (.ui-panel, .ui-status,
+   .state-empty, .skeleton, .inline-error) tidak didefinisikan ulang di sini,
+   hanya disesuaikan konteksnya. Kelas .cal-* hidup di design-base.css.
+   ========================================================================== */
+
+/* --- Ritme halaman --------------------------------------------------------- */
+
+/* .ui-page--flow hanya dipakai tab ini: jarak antar kartu memakai ritme
+   landing (satu langkah lebih longgar dari default 16px). */
+.ui-page--flow { gap: var(--space-6); }
+
+/* --- Kepala halaman: kicker badge, judul display, lede --------------------- */
+
+/* .ov-head: hook khusus tab ini. Kicker memakai pola .badge landing:
+   pill mono caps di atas latar accent-soft dengan border crimson. Teks
+   pill tetap ivory/espresso (bukan crimson) agar lolos AA 4.5:1 pada
+   ukuran 10.5px di kedua tema; crimson tampil di border dan latar. */
+.ov-head { padding-bottom: var(--space-6); }
+.ov-head .page-head-kicker {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 13px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.35);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  box-shadow: inset 0 1px 0 rgb(var(--text-rgb) / 0.08);
+  font: 600 10.5px/1.4 var(--font-mono);
+  letter-spacing: 0.11em; text-transform: uppercase;
+  color: var(--text);
+}
+.ov-head .ui-page-title {
+  margin-top: 18px;
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 4vw, 3.05rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  font-weight: 650;
+  color: var(--text);
+  text-wrap: balance;
+}
+/* Aksen crimson hanya pada kata yang ditekankan; judul 3rem bold termasuk
+   teks besar, jadi crimson (4.3:1 dark, 5.9:1 light) lolos AA 3:1. */
+.ov-title-accent { color: var(--accent); }
+.ov-head .ui-page-sub {
+  margin-top: 12px; max-width: 72ch;
+  font-size: 15px; line-height: 1.55;
+  color: var(--text-muted);
+}
+
+/* Tombol segarkan: ghost, ikon ikut keadaan tombol. */
+.ov-refresh > svg { color: var(--text-muted); }
+.ov-refresh:hover > svg { color: var(--text); }
+.ov-refresh[aria-busy="true"] > svg { animation: ui-spin 1s linear infinite; }
+
+/* --- Catatan stream + error inline ---------------------------------------- */
+
+.ov-stream-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid rgb(var(--warn-rgb) / 0.4);
+  border-radius: var(--radius-md);
+  background: rgb(var(--warn-rgb) / 0.07);
+}
+.ov-stream-note-text {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--text-muted);
+}
+.ov-stats-error { align-items: center; }
+.ov-stats-error > svg { margin-top: 0; }
+.ov-stats-error .ui-btn { margin-left: auto; flex: none; }
+
+/* --- Panel metrik ------------------------------------------------------------
+   Tile bergaya .metric landing: label uppercase mono di atas, nilai tabular
+   28-30px weight 650 tracking -0.02em, sub muted di bawah. Grid tile
+   responsif; .ov-kpi-metrics diberi display:contents agar primary dan lima
+   metrik duduk sebagai tile setara dalam satu grid tanpa mengubah DOM.
+   Muat: kerangka .skeleton; gagal: .inline-error di atas panel.
+   -------------------------------------------------------------------------- */
+
+.ov-kpi { overflow: hidden; }
+
+.ov-kpi-body {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.ov-kpi-metrics { display: contents; }
+
+.ov-kpi-primary,
+.ov-kpi-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-5);
+  border: var(--hairline) solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-3); /* tile = well di dalam panel */
+  text-align: left;
+  container-type: inline-size;
+}
+.ov-kpi-value {
+  font: 650 30px / 1.1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-kpi-note {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--text-muted);
+}
+
+.ov-kpi-measure {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+}
+.ov-kpi-num {
+  font: 650 clamp(15px, 17cqw, 28px) / 1.15 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-kpi-num.is-danger { color: var(--danger); }
+.ov-kpi-unit {
+  font: 500 var(--text-2xs) / 1 var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.ov-kpi-metric > .ov-kpi-note {
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+  color: var(--text-muted);
+}
+.ov-kpi-skel { width: 72px; align-self: flex-start; }
+.ov-kpi-skel-lg { width: 128px; height: var(--space-10); border-radius: var(--radius-md); }
+
+/* Kaki panel: token sebagai baris pendukung, bukan metrik kompetitor. */
+.ov-kpi-foot {
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+}
+.ov-token-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-6);
+  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+}
+.ov-token-row > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ov-token-num {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font: 600 var(--text-sm) / 1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.ov-token-num .skeleton { width: 56px; }
+
+/* --- Panel rute lalu lintas ------------------------------------------------ */
+
+.ov-traffic-head > div { min-width: 0; }
+.ov-traffic-panel > .atlas-field {
+  position: relative;
+  overflow-x: auto;
+  padding: var(--space-5);
+  min-height: 260px;
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+.ov-traffic-panel > .atlas-field.ov-flow-quiet {
+  min-height: 0;
+  padding: 0;
+}
+.ov-traffic-panel > .atlas-field.ov-flow-quiet .flow-rail { min-height: 0; }
+.ov-flow-empty { padding: var(--space-8) var(--space-4); }
+
+/* --- Panel pemakaian: tabel desktop, kartu di bawah 768px ------------------ */
+
+.ov-usage-wrap {
+  max-height: 520px;
+  overflow: auto;
+  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
+}
+/* Kolom tabel punya lebar alami; di dalam table-card ia digeser, bukan
+   diremas sampai kolom tak terbaca. */
+.ov-usage-table { min-width: 1080px; }
+.ov-usage-table thead th { color: var(--text-muted); }
+.ov-usage-table td.ov-cell-when { color: var(--text-muted); }
+.ov-usage-table .ui-status {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.ov-skeleton-row td { padding: var(--space-3) var(--space-4); }
+.ov-skeleton-row .skeleton { width: min(560px, 64%); }
+.ov-skeleton-row:nth-child(2n) .skeleton { width: min(420px, 48%); }
+.ov-empty-row td { padding: 0; border: 0; }
+.ov-empty-row:hover { background: transparent !important; }
+.ov-empty-row .state-empty { padding: var(--space-9) var(--space-5); }
+
+/* --- Responsif --------------------------------------------------------------- */
+
+@media (max-width: 1180px) {
+  .ov-kpi-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 980px) {
+  .ov-kpi-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .ov-kpi-value { font-size: 26px; }
+  .ov-kpi-num { font-size: 24px; }
+  /* Lima tombol periode tidak muat di ponsel: wrap, bukan scroll tersembunyi. */
+  .ov-period-group {
+    flex: 1 1 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .ov-period {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    overflow: visible;
+  }
+  .ov-period > button { flex: 1 1 auto; }
+
+  .ov-kpi-body { padding: var(--space-3); gap: var(--space-3); }
+  .ov-kpi-primary,
+  .ov-kpi-metric { padding: var(--space-4); }
+  .ov-kpi-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-kpi-primary { grid-column: 1 / -1; }
+  .ov-kpi-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--space-3) var(--space-4);
+  }
+  .ov-token-row { gap: var(--space-3) var(--space-5); }
+
+  .ov-stream-note { align-items: flex-start; }
+
+  /* Tabel menjadi kartu: satu peristiwa = satu blok berlabel editorial. */
+  .ov-usage-wrap { max-height: none; overflow: visible; border-radius: 0; }
+  .ov-usage-table { min-width: 0; display: block; width: 100%; font-size: var(--text-sm); }
+  .ov-usage-table thead { display: none; }
+  .ov-usage-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+  .ov-usage-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3);
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-3);
+  }
+  .ov-usage-table tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .ov-usage-table tbody td::before {
+    content: attr(data-label);
+    font: 600 var(--text-label) / var(--leading-label) var(--font-mono);
+    letter-spacing: var(--label-tracking-caps);
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .ov-usage-table tbody td.ov-cell-when {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: var(--text-xs);
+  }
+  .ov-usage-table tbody td.ov-cell-when::before { content: none; }
+  .ov-usage-table tbody td.ov-cell-status {
+    grid-column: 2;
+    grid-row: 1;
+    align-items: flex-end;
+  }
+  .ov-usage-table tbody td.ov-cell-status::before { content: none; }
+  .ov-usage-table tbody td.ov-cell-model { grid-column: 1 / -1; }
+  .ov-usage-table tbody td.hidden { display: none; }
+  .ov-usage-table tbody td.ov-card-show { display: flex; }
+  .ov-usage-table tbody td.is-num { align-items: flex-end; text-align: right; }
+
+  .ov-usage-table tbody tr.ov-skeleton-row,
+  .ov-usage-table tbody tr.ov-empty-row {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .ov-usage-table tbody tr.ov-skeleton-row td,
+  .ov-usage-table tbody tr.ov-empty-row td { display: block; }
+  .ov-usage-table tbody tr.ov-skeleton-row td::before,
+  .ov-usage-table tbody tr.ov-empty-row td::before { content: none; }
+  .ov-usage-table tbody tr.ov-skeleton-row .skeleton { width: 100%; }
+  .ov-usage-table .state-empty { padding: var(--space-8) var(--space-4); }
+}
+
+@media (max-width: 460px) {
+  .ov-refresh-label { display: none; }
+  .ov-refresh { width: var(--control-h-sm); padding: 0; }
+  .ov-token-row { gap: var(--space-2) var(--space-4); }
+}
+
+/* Target sentuh: tombol toolbar dan segmen periode cukup besar di coarse. */
+@media (hover: none) and (pointer: coarse) {
+  .ov-refresh { min-width: var(--tap-min); min-height: var(--tap-min); }
+  .ov-period > button { min-height: var(--tap-min); }
+}
+
+/* ---------- Atlas flow: jalur permintaan sebagai readout ---------- */
+.atlas-plate { --flow-col: 164px; --flow-col-model: 250px; }
+.atlas-plate .flow-rail {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: center;
+  gap: 0 var(--space-12);
+  width: max-content; min-width: 100%; min-height: 340px;
+}
+.atlas-plate .flow-col {
+  display: flex; flex-direction: column; align-items: center;
+}
+.atlas-plate .flow-stack {
+  flex: 0 0 auto; width: max-content; min-width: var(--flow-col);
+  display: flex; flex-direction: column; gap: var(--space-2);
+}
+.atlas-plate .flow-stack-models { min-width: var(--flow-col-model); }
+@media (max-width: 640px) {
+  .atlas-plate { --flow-col: 132px; --flow-col-model: 176px; }
+  .atlas-plate .flow-rail { gap: 0 var(--space-3); }
+}
+.atlas-plate .flow-node {
+  --flow-hue: var(--accent-rgb);
+  position: relative; display: flex; align-items: center; gap: var(--space-2);
+  width: 100%; min-height: 48px; padding: 0 var(--space-2) 0 0;
+  background: var(--surface-3);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit; text-align: left;
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.atlas-plate .flow-node:hover { border-color: rgb(var(--accent-rgb) / 0.38); }
+.atlas-plate .flow-node-gateway {
+  border-color: rgb(var(--accent-rgb) / 0.45);
+  background: rgb(var(--accent-rgb) / 0.08);
+}
+.atlas-plate .flow-node-ico {
+  flex: none; width: 28px; height: 28px; margin-left: var(--space-3);
+  display: grid; place-items: center; border-radius: var(--radius-sm);
+  border: var(--hairline) solid rgb(var(--flow-hue) / 0.22);
+  color: rgb(var(--flow-hue));
+  background: rgb(var(--flow-hue) / 0.12);
+}
+.atlas-plate .flow-node-ico svg { display: block; }
+.atlas-plate .flow-node-gateway .flow-node-ico { width: 32px; height: 32px; }
+.flow-node-label {
+  flex: 1 1 auto; min-width: 0;
+  font-size: var(--text-xs); font-weight: 500; color: var(--text);
+  white-space: nowrap;
+}
+.atlas-plate .flow-node-model .flow-node-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs); font-weight: 500;
+}
+.flow-node-count {
+  flex: none; min-width: 24px; height: 20px; padding: 0 var(--space-1);
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm);
+  background: rgb(var(--flow-hue) / 0.14);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs); font-weight: 500; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.atlas-plate .flow-leg-client,
+.atlas-plate .flow-leg-provider,
+.atlas-plate .flow-leg-model { color: rgb(var(--accent-rgb)); }
+.flow-edge-base, .flow-edge-comet, .flow-leg-client circle,
+.flow-leg-provider circle, .flow-leg-model circle { stroke: currentColor; }
+.flow-edge-base { opacity: 0.5; }
+.flow-edge-comet {
+  opacity: 0.95; stroke-width: 2; stroke-linecap: round;
+  stroke-dasharray: 1 16;
+}
+.flow-leg-client circle,
+.flow-leg-provider circle,
+.flow-leg-model circle { fill: currentColor; opacity: 0.85; }
+.atlas-plate .flow-rail { transition: opacity var(--dur-slow) var(--ease); }
+.atlas-plate .flow-rail.is-settling { opacity: 0.35; }

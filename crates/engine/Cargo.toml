@@ -1,0 +1,27 @@
+[package]
+name = "engine"
+description = "Canonical request/response types, routing decisions, and access control for Rap Router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs"] }
+axum = { workspace = true, features = ["macros"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+pbkdf2 = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+ crypto = { path = "../crypto" }
+
+[features]
+test-support = []

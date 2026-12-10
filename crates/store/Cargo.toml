@@ -1,0 +1,24 @@
+[package]
+name = "store"
+description = "SQLite schema, migrations, and repositories for Rap Router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true, features = ["derive"] }
+libsqlite3-sys = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+num_cpus = { workspace = true }
+ engine = { path = "../engine" }
+ crypto = { path = "../crypto" }
+
+[features]
+test-support = []

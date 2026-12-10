@@ -1,0 +1,172 @@
+/* ============================================================
+   Prompt library surface: toolbar, cards, editor and states.
+   Cards stay flat (hairline only, no shadow): elevation is
+   reserved for overlays. Crimson is the single accent.
+   ============================================================ */
+
+/* ---------- Toolbar ---------- */
+.prompt-count {
+  margin-left: auto;
+  font: 400 var(--text-xs)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.prompt-count b { color: var(--text); font-weight: 600; }
+
+/* ---------- Card grid ---------- */
+.prompt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+
+/* ---------- Card ---------- */
+/* Card body stays on the card surface; the raised preview block is the
+   only inner elevation, so the card reads as one framed instrument. */
+.prompt-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--surface-0);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.prompt-card:hover { border-color: var(--line-strong); }
+.prompt-card.is-off { background: var(--surface-2); }
+
+/* ---------- Card head ---------- */
+.prompt-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.prompt-id { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+
+/* Monogram is identity, not state: neutral tile with a hairline, so the
+   crimson accent stays reserved for focus and active controls. */
+.prompt-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font: 600 var(--text-xs)/1 var(--font-mono);
+}
+.prompt-card.is-off .prompt-glyph {
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+.prompt-id-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.prompt-name {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: 600;
+  letter-spacing: -.01em;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ---------- Preview ---------- */
+.prompt-label { margin-bottom: var(--space-2); }
+.prompt-preview {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: var(--space-3);
+  min-height: 88px;
+  max-height: 132px;
+  overflow: hidden;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: 400 var(--text-sm)/1.55 var(--font-mono);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Card foot ---------- */
+.prompt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line-soft);
+}
+.prompt-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font: 400 var(--text-xs)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.prompt-metrics b { color: var(--text); font-weight: 500; }
+.prompt-acts { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* Delete is a danger affordance at rest, not only on hover, and colour is
+   never the only cue (border + label). */
+.prompt-act-del { border: 1px solid transparent; color: var(--danger); }
+.prompt-act-del:hover {
+  border-color: rgb(var(--danger-rgb) / 0.45);
+  background: rgb(var(--danger-rgb) / 0.1);
+}
+.prompt-act-del:focus-visible { border-color: var(--danger); }
+
+/* ---------- Filter-empty span ---------- */
+.prompt-grid-empty { grid-column: 1 / -1; }
+.prompt-grid-empty .state-empty {
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  background: var(--surface-0);
+}
+
+/* ---------- Skeleton ---------- */
+.prompt-card-skeleton { pointer-events: none; }
+.prompt-card-skeleton .skeleton + .skeleton { margin-top: 0; }
+
+/* ---------- Editor modal ---------- */
+/* Content is a long textarea, so the form gets the wide overlay frame. The
+   prompt body reads as a code editor: canvas well, hairline frame, mono. */
+.prompt-editor-modal { max-width: 640px; }
+.prompt-editor-modal .ui-textarea {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.prompt-editor-modal .ui-textarea:focus { border-color: var(--accent); }
+/* The card head's switch is 34x20 at rest: on coarse pointers widen the
+   tap target to the 44px minimum by expanding the transparent input,
+   keeping the track geometry and focus ring on the primitive's values. */
+@media (hover: none) and (pointer: coarse) {
+  .prompt-card .ui-switch > input {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: var(--tap-min);
+    height: var(--tap-min);
+  }
+}
+
+
+@media (max-width: 560px) {
+  .prompt-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prompt-card { transition: none; }
+}

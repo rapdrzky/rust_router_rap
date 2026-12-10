@@ -1,0 +1,18 @@
+[package]
+name = "crypto"
+description = "Key hashing, secret encryption, and key formats for Rap Router"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+tracing = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+base64 = { workspace = true }
+aes-gcm = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

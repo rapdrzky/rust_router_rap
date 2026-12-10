@@ -1,0 +1,247 @@
+/* ============================================================
+   Rap Router design tokens — source of truth for the whole UI.
+   Dashboard memakai bahasa landing: kanvas espresso, aksen crimson
+   tunggal, tinta ivory. Dark adalah tema default produk; light
+   adalah kertas ivory dengan kontras penuh. Garis hairline, sudut
+   kecil, kartu tanpa shadow: elevasi hanya untuk overlay. Tailwind
+   me-mirror token ini via var() di tailwind.config.cjs.
+   ============================================================ */
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Type — Geist/Hanken Grotesk untuk body/UI; Space Mono untuk data. */
+  --font-ui: 'Geist', 'Hanken Grotesk', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'Geist', 'Hanken Grotesk', system-ui, sans-serif;
+  --text-2xs: 10px;  --leading-2xs: 14px;
+  --text-xs: 11px;   --leading-xs: 15px;
+  --text-sm: 12px;   --leading-sm: 18px;
+  --text-md: 13px;   --leading-md: 20px;
+  --text-lg: 15px;   --leading-lg: 22px;
+  --text-xl: 18px;   --leading-xl: 26px;
+  --text-2xl: 22px;  --leading-2xl: 28px;
+  --text-3xl: clamp(24px, 2.4vw, 28px);  --leading-3xl: 1.2;
+  --text-hero: clamp(36px, 5vw, 64px);   --leading-hero: 1.04;
+  --text-lead: 16px; --leading-lead: 24px;
+  --text-stat: 24px; --leading-stat: 28px;
+  --kicker-tracking: 0.1em; --label-tracking: 0.06em;
+  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600; --weight-bold: 700;
+
+  /* Spacing — 4px base */
+  --space-0: 0px; --space-1: 4px; --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 28px; --space-8: 32px;
+  --space-9: 36px; --space-10: 40px; --space-11: 44px; --space-12: 48px;
+  --space-13: 52px; --space-14: 56px; --space-15: 60px; --space-16: 64px;
+
+  /* Radius — kartu landing: 4 / 6 / 8 / 10 / 12 / 14, pill untuk pill */
+  --radius-xs: 2px; --radius-sm: 4px; --radius-md: 6px;
+  --radius-lg: 8px; --radius-xl: 10px; --radius-2xl: 12px; --radius-pill: 999px;
+  --radius-control: 10px;
+
+  /* Controls */
+  --control-h-lg: 38px; --control-h: 34px; --control-h-md: 30px;
+  --control-h-sm: 26px; --control-h-xs: 22px;
+
+  /* Surfaces — kertas ivory, 1 (kanvas) paling gelap */
+  --surface-0: rgb(var(--surface-0-rgb));
+  --surface-1: rgb(var(--surface-1-rgb));
+  --surface-2: rgb(var(--surface-2-rgb));
+  --surface-3: rgb(var(--surface-3-rgb));
+  --surface-4: rgb(var(--surface-4-rgb));
+  --text-background-soft: rgb(var(--text-background-soft-rgb));
+
+  /* Lines — satu warna garis, tiga tingkat alpha */
+  --line: rgb(var(--line-rgb) / var(--line-a));
+  --line-soft: rgb(var(--line-rgb) / var(--line-soft-a));
+  --line-strong: rgb(var(--line-strong-rgb) / var(--line-strong-a));
+
+  /* Text tiers */
+  --text: rgb(var(--text-rgb));
+  --text-muted: rgb(var(--text-muted-rgb));
+  --text-faint: rgb(var(--text-faint-rgb));
+
+  /* Accent — satu aksen crimson */
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: rgb(var(--accent-hover-rgb));
+  --accent-press: rgb(var(--accent-press-rgb));
+  --accent-soft: rgb(var(--accent-rgb) / var(--accent-soft-a));
+  --on-accent: rgb(var(--on-accent-rgb));
+
+  /* Semantic */
+  --ok: rgb(var(--ok-rgb));
+  --ok-strong: rgb(var(--ok-strong-rgb));
+  --warn: rgb(var(--warn-rgb));
+  --warn-400: rgb(var(--warn-400-rgb));
+  --warn-600: rgb(var(--warn-600-rgb));
+  --danger: rgb(var(--danger-rgb));
+  --danger-strong: rgb(var(--danger-strong-rgb));
+  --info: rgb(var(--info-rgb));
+
+  --scrim: rgb(var(--scrim-rgb) / var(--scrim-a));
+  --focus-ring: 0 0 0 var(--focus-width) rgb(var(--accent-rgb) / var(--focus-ring-a));
+
+  /* Elevation — kartu memakai hairline, bukan shadow; overlay saja. */
+  --shadow-1: none;
+  --shadow-2: 0 10px 24px -12px rgb(var(--shadow-rgb) / var(--shadow-2-a));
+  --shadow-3: 0 24px 64px -24px rgb(var(--shadow-rgb) / var(--shadow-3-a));
+
+  /* Motion */
+  --dur-fast: 120ms; --dur-base: 180ms; --dur-slow: 320ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Layout + z */
+  --rail-w: 224px; --rail-w-md: 208px; --rail-w-collapsed: 52px;
+  --topbar-h: 48px; --board-max: 1240px;
+  --z-nav: 900; --z-dropdown: 1000; --z-modal: 10000; --z-modal-top: 10010;
+  --z-overlay: 99999; --z-confirm: 100000; --z-toast: 100100;
+
+  /* ---------- Foundation pass (additive; existing names stay) ---------- */
+  /* Editorial label: 10px caps, fixed tracking, one leading. */
+  --text-label: 10px;
+  --leading-label: 14px;
+  --label-tracking-caps: 0.1em;
+  /* Touch + focus contract */
+  --tap-min: 44px;
+  --focus-width: 2px;
+  --focus-offset: 2px;
+  /* Motion: one micro step below --dur-fast */
+  --dur-micro: 80ms;
+  /* Shell geometry */
+  --gutter-board: clamp(20px, 2.4vw, 40px);
+  --rail-w-sheet: min(86vw, 320px);
+  --z-sheet: 11000;
+  --backdrop-blur: 8px;
+  /* Hairline that survives fractional DPI */
+  --hairline: 1px;
+}
+
+/* ---------- LIGHT: kertas ivory, kontras penuh ---------- */
+:root, :root[data-theme="light"] {
+  --surface-0-rgb: 255 250 247;      /* panel #fffaf7 */
+  --surface-1-rgb: 247 239 233;      /* kanvas ivory #f7efe9 */
+  --surface-2-rgb: 255 250 247;      /* raised: topbar / kartu */
+  --surface-3-rgb: 242 231 224;      /* hover, well #f2e7e0 */
+  --text-background-soft-rgb: 251 245 240;
+  --surface-4-rgb: 234 221 213;
+
+  --line-rgb: 34 17 19;
+  --line-soft-rgb: 34 17 19;
+  --line-strong-rgb: 34 17 19;
+  --line-a: 0.14;
+  --line-soft-a: 0.07;
+  --line-strong-a: 0.26;
+
+  --text-rgb: 34 17 19;              /* espresso #221113: 16:1 di kanvas */
+  --text-muted-rgb: 76 58 58;        /* 9.4:1 di kanvas ivory */
+  --text-faint-rgb: 108 89 87;       /* 5.1:1 di kanvas, lolos AA juga di well */
+
+  --accent-rgb: 195 17 28;           /* crimson teks #c3111c: 5.4:1 di ivory */
+  --accent-ink-rgb: 195 17 28;
+  --accent-hover-rgb: 165 12 22;
+  --accent-press-rgb: 138 9 18;
+  --accent-soft-a: 0.12;
+  --on-accent-rgb: 255 255 255;
+
+  --ok-rgb: 58 110 50;               /* hijau hangat: 5.2:1 */
+  --ok-strong-rgb: 46 92 40;
+  --warn-rgb: 140 95 10;             /* amber gelap: 4.9:1 */
+  --warn-400-rgb: 152 105 12;
+  --warn-600-rgb: 122 82 9;
+  --danger-rgb: 178 20 28;           /* crimson status, dipisah dari aksen teks */
+  --danger-strong-rgb: 150 14 22;
+  --info-rgb: 130 88 24;             /* emas hangat: 5.5:1 */
+
+  --scrim-rgb: 0 0 0;
+  --scrim-a: 0.42;
+  --shadow-rgb: 0 0 0;
+  --shadow-1-a: 0.05; --shadow-2-a: 0.08; --shadow-3-a: 0.12;
+  --shadow-float: 0 18px 44px rgb(34 17 19 / 0.22);
+  --focus-ring-a: 0.45;
+}
+
+/* ---------- DARK: espresso, tema default produk ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0-rgb: 20 14 16;         /* panel #140e10: kartu / topbar / sidebar */
+  --surface-1-rgb: 12 8 9;           /* kanvas espresso #0c0809 */
+  --surface-2-rgb: 25 18 20;         /* #191214: hover, well, inset */
+  --surface-3-rgb: 25 18 20;
+  --text-background-soft-rgb: 23 16 19;  /* #171013 */
+  --surface-4-rgb: 34 23 26;         /* #22171a: hover kuat */
+
+  --line-rgb: 245 235 230;
+  --line-soft-rgb: 245 235 230;
+  --line-strong-rgb: 245 235 230;
+  --line-a: 0.13;
+  --line-soft-a: 0.07;
+  --line-strong-a: 0.28;
+
+  --text-rgb: 245 235 230;           /* tinta ivory #f5ebe6: 17:1 di kanvas */
+  --text-muted-rgb: 205 191 185;     /* ivory 0.64 solid: 11.1:1 di kanvas */
+  --text-faint-rgb: 150 136 131;     /* 5.8:1 di kanvas, tetap lolos AA */
+
+  --accent-rgb: 224 36 46;           /* crimson #e0242e untuk isian/garis */
+  --accent-ink-rgb: 255 120 126;     /* crimson teks kecil di dark: 7.5:1 */
+  --accent-hover-rgb: 212 29 39;     /* #d41d27 */
+  --accent-press-rgb: 189 20 29;     /* #bd141d */
+  --accent-soft-a: 0.14;
+  --on-accent-rgb: 255 255 255;
+
+  --ok-rgb: 150 205 120;             /* hijau hangat: 10.7:1 di kanvas */
+  --ok-strong-rgb: 178 220 150;
+  --warn-rgb: 235 180 90;            /* amber hangat: 10.6:1 */
+  --warn-400-rgb: 242 195 115;
+  --warn-600-rgb: 205 150 66;
+  --danger-rgb: 255 120 126;         /* crimson status lebih terang dari aksen: 7.8:1 */
+  --danger-strong-rgb: 255 150 155;
+  --info-rgb: 200 170 110;           /* emas hangat: 9:1 */
+
+  --scrim-rgb: 0 0 0;
+  --scrim-a: 0.62;
+  --shadow-rgb: 0 0 0;
+  --shadow-1-a: 0.18; --shadow-2-a: 0.26; --shadow-3-a: 0.38;
+  --shadow-float: 0 18px 44px rgb(0 0 0 / 0.55);
+  --focus-ring-a: 0.45;
+}
+
+/* Fallback: follow OS when no explicit theme is set */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-0-rgb: 20 14 16;
+    --surface-1-rgb: 12 8 9;
+    --surface-2-rgb: 25 18 20;
+    --surface-3-rgb: 25 18 20;
+    --text-background-soft-rgb: 23 16 19;
+    --surface-4-rgb: 34 23 26;
+    --line-rgb: 245 235 230;
+    --line-strong-rgb: 245 235 230;
+    --line-soft-rgb: 245 235 230;
+    --line-a: 0.13;
+    --line-soft-a: 0.07;
+    --line-strong-a: 0.28;
+    --text-rgb: 245 235 230;
+    --text-muted-rgb: 205 191 185;
+    --text-faint-rgb: 150 136 131;
+    --accent-rgb: 224 36 46;
+    --accent-ink-rgb: 255 120 126;
+    --accent-hover-rgb: 212 29 39;
+    --accent-press-rgb: 189 20 29;
+    --accent-soft-a: 0.14;
+    --on-accent-rgb: 255 255 255;
+    --ok-rgb: 150 205 120;
+    --ok-strong-rgb: 178 220 150;
+    --warn-rgb: 235 180 90;
+    --warn-400-rgb: 242 195 115;
+    --warn-600-rgb: 205 150 66;
+    --danger-rgb: 255 120 126;
+    --danger-strong-rgb: 255 150 155;
+    --info-rgb: 200 170 110;
+    --scrim-rgb: 0 0 0;
+    --scrim-a: 0.62;
+    --shadow-rgb: 0 0 0;
+    --shadow-1-a: 0.18; --shadow-2-a: 0.26; --shadow-3-a: 0.38;
+    --shadow-float: 0 18px 44px rgb(0 0 0 / 0.55);
+    --focus-ring-a: 0.45;
+  }
+}
