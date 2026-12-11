@@ -43,7 +43,7 @@ pub struct UptimeDay {
 /// wall-clock because they have to survive restarts; `Instant` cannot.
 pub async fn begin_run(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
     let now = now_wib();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin_write(pool).await?;
     sqlx::query("UPDATE server_runs SET stopped_at = last_seen_at WHERE stopped_at IS NULL")
         .execute(&mut *tx)
         .await?;

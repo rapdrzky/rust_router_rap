@@ -590,7 +590,16 @@
   function statAborted(): number | null {
     return typeof statsState.periodStats.aborted === 'number' ? statsState.periodStats.aborted : null;
   }
+  function requestsNote(): string {
+    const parts: string[] = [number(statsState.periodStats.success) + ' succeeded'];
+    const failed = statFailed();
+    if (failed != null && failed > 0) parts.push(number(failed) + ' failed');
+    return parts.join(' · ');
+  }
   function errorNote(): string {
+    const failed = statFailed();
+    if (failed == null) return 'status ≥ 400';
+    if (failed === 0) return 'No errors';
     const parts: string[] = [];
     const rate = statErrorRate();
     const aborted = statAborted();
@@ -969,8 +978,7 @@
         {/if}
         <span class="ov-kpi-note">
           {#if statsState.statsLoading}Loading period stats
-          {:else if statErrorRate() != null}{statErrorRate()}% error · {number(statsState.periodStats.success)} succeeded
-          {:else}{number(statsState.periodStats.success)} succeeded{/if}
+          {:else}{requestsNote()}{/if}
         </span>
       </div>
       <dl class="ov-kpi-metrics">
@@ -1031,7 +1039,7 @@
             <span class="ov-kpi-num ov-kpi-cost" title={number(statsState.periodStats.cost_micro_usd) + ' micro-USD'}>{usdMicro(statsState.periodStats.cost_micro_usd)}</span>
             {/if}
           </dd>
-          <span class="ov-kpi-note">cost_micro_usd</span>
+          <span class="ov-kpi-note">USD · recorded usage</span>
         </div>
       </dl>
     </div>

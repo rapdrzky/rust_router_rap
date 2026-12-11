@@ -370,7 +370,7 @@ async fn import_api_keys(
                     },
                     None => None,
                 };
-                let mut tx = pool.begin().await?;
+                let mut tx = store::db::begin_write(pool).await?;
                 sqlx::query(
                     "UPDATE api_keys SET is_active = ?, daily_quota = ?, expires_at = ?, token_limit = ?, \
                      rpm = ?, concurrency = ? WHERE id = ?",
@@ -797,7 +797,7 @@ pub async fn config_import(
         .cloned()
         .unwrap_or_else(|| empty.clone());
     let key_entries = payload["api_keys"].as_array().cloned().unwrap_or(empty);
-    let mut tx = match state.pool.begin().await {
+    let mut tx = match store::db::begin_write(&state.pool).await {
         Ok(tx) => tx,
         Err(e) => return crate::transport::api::internal_error("config import", e),
     };

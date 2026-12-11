@@ -39,6 +39,10 @@ async fn status_reports_server_uptime_and_run_history() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["status"], "operational");
     assert_eq!(body["data"]["db_ok"], true);
+    assert!(
+        body["data"]["db_latency_ms"].as_f64().is_some(),
+        "database latency is measured, not rounded to a fixed integer"
+    );
     assert_eq!(body["data"]["providers_configured"], 1);
     assert!(body["data"]["uptime_secs"].as_u64().is_some());
     assert_eq!(
@@ -54,7 +58,7 @@ async fn status_reports_server_uptime_and_run_history() {
         "request metrics moved to the logs page"
     );
     let days = body["data"]["days"].as_array().unwrap();
-    assert_eq!(days.len(), 30, "history covers 30 WIB days");
+    assert_eq!(days.len(), 180, "history covers 180 WIB days");
     let oldest = &days[0];
     assert_eq!(
         oldest["unknown_secs"], 86_400,
@@ -150,6 +154,17 @@ async fn logs_filter_by_status_period_and_search() {
     assert_eq!(rate_limited["prompt_tokens"], 50);
     assert_eq!(rate_limited["completion_tokens"], 0);
     assert_eq!(rate_limited["cached_tokens"], 0);
+
+    let non_stream = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["prompt_tokens"] == 10)
+        .unwrap();
+    assert_eq!(
+        non_stream["ttft_ms"], 90,
+        "a non-stream reply has no first byte before the body, so its ttft is the latency"
+    );
 
     let (_, body) = response_parts(public_site::logs(
         State(state),

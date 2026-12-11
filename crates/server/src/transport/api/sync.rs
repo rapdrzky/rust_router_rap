@@ -373,7 +373,9 @@ async fn apply_bundle(pool: &SharedState, body: &Value) -> Result<Value, String>
             .map_err(|e| format!("setting '{key}': {e}"))?;
         applied_limits += 1;
     }
-    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = store::db::begin_write(pool)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut counts = serde_json::Map::new();
     for spec in TABLES {
         let Some(t) = tables.get(spec.name) else {

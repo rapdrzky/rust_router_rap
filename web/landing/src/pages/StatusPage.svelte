@@ -4,8 +4,6 @@
     fetchStatus,
     fmtBytes,
     fmtDate,
-    fmtDuration,
-    fmtNumber,
     fmtUptime,
     type PublicStatus,
     type UptimeDay,
@@ -54,9 +52,36 @@
     return `${fmtDate(day.day)} · ${dayLabels[dayState(day)]}`;
   }
 
-  function checkState(ok: boolean): 'ok' | 'degraded' {
-    return ok ? 'ok' : 'degraded';
-  }
+  const uptimeRanges = [30, 60, 90, 180];
+
+  const ranges = $derived.by(() =>
+    uptimeRanges.map((span) => {
+      const slice = (data?.days ?? []).slice(-span);
+      let upDays = 0;
+      let downDays = 0;
+      let unknownDays = 0;
+      let upSecs = 0;
+      let downSecs = 0;
+      for (const day of slice) {
+        upSecs += day.up_secs;
+        downSecs += day.down_secs;
+        const state = dayState(day);
+        if (state === 'up') upDays += 1;
+        else if (state === 'down') downDays += 1;
+        else unknownDays += 1;
+      }
+      const known = upSecs + downSecs;
+      return {
+        span,
+        slice,
+        pct: known > 0 ? (upSecs / known) * 100 : null,
+        upDays,
+        downDays,
+        unknownDays,
+      };
+    }),
+  );
+
 </script>
 
 <section class="wrap page">
@@ -102,59 +127,46 @@
       {/if}
     </div>
 
-    <div class="card status-panel">
-      <div class="card-head">
-        <div><h2 class="card-title">30 day uptime</h2></div>
-      </div>
-      <div class="card-body">
-        <div class="uptime-days" role="list" aria-label="Uptime for the last 30 WIB days">
-          {#each data.days as day (day.day)}
-            <span
-              class="uptime-day"
-              data-state={dayState(day)}
-              role="listitem"
-              title={dayTitle(day)}
-              aria-label={dayTitle(day)}
-            ></span>
-          {/each}
+    {#each ranges as range (range.span)}
+      <div class="card status-panel">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">{range.span} Day Uptime</h2>
+            <p class="card-sub">
+              {#if range.pct === null}
+                No uptime recorded yet
+              {:else}
+                {range.pct.toFixed(2)}% uptime · {range.upDays} up, {range.downDays} down,
+                {range.unknownDays} unknown
+              {/if}
+            </p>
+          </div>
         </div>
-        <ul class="uptime-legend">
-          <li><span class="uptime-day" data-state="up" aria-hidden="true"></span>Up</li>
-          <li><span class="uptime-day" data-state="down" aria-hidden="true"></span>Down</li>
-          <li><span class="uptime-day" data-state="unknown" aria-hidden="true"></span>Unknown</li>
-        </ul>
+        <div class="card-body">
+          <div
+            class="uptime-days"
+            data-span={range.span}
+            role="list"
+            aria-label="Uptime for the last {range.span} WIB days"
+          >
+            {#each range.slice as day (day.day)}
+              <span
+                class="uptime-day"
+                data-state={dayState(day)}
+                role="listitem"
+                title={dayTitle(day)}
+                aria-label={dayTitle(day)}
+              ></span>
+            {/each}
+          </div>
+          <ul class="uptime-legend">
+            <li><span class="uptime-day" data-state="up" aria-hidden="true"></span>Up</li>
+            <li><span class="uptime-day" data-state="down" aria-hidden="true"></span>Down</li>
+            <li><span class="uptime-day" data-state="unknown" aria-hidden="true"></span>Unknown</li>
+          </ul>
+        </div>
       </div>
-    </div>
+    {/each}
 
-    <div class="card status-panel">
-      <div class="card-head">
-        <div><h2 class="card-title">Checks</h2></div>
-      </div>
-      <div class="card-body">
-        <ul class="checks">
-          <li>
-            <span class="dot" data-state={checkState(data.db_ok)} aria-hidden="true"></span>
-            <span class="check-name">Database</span>
-            <span class="check-state" data-state={checkState(data.db_ok)}>
-              {data.db_ok ? `OK · ${fmtDuration(data.db_latency_ms)}` : 'Degraded'}
-            </span>
-          </li>
-          <li>
-            <span class="dot" data-state={checkState(data.providers_configured > 0)} aria-hidden="true"></span>
-            <span class="check-name">Providers configured</span>
-            <span class="check-state" data-state={checkState(data.providers_configured > 0)}>
-              {data.providers_configured > 0
-                ? `${fmtNumber(data.providers_configured)} configured`
-                : 'None configured'}
-            </span>
-          </li>
-          <li>
-            <span class="dot" data-state="ok" aria-hidden="true"></span>
-            <span class="check-name">Server response</span>
-            <span class="check-state" data-state="ok">{fmtDuration(data.server_latency_ms)}</span>
-          </li>
-        </ul>
-      </div>
-    </div>
   {/if}
 </section>

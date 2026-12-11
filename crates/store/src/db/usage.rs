@@ -223,7 +223,7 @@ async fn flush_batch_once(
     pool: &sqlx::SqlitePool,
     buf: &mut [UsageRow],
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = super::begin_write(pool).await?;
     for row in buf.iter() {
         bind_usage_row(row).execute(&mut *tx).await?;
         let day = row.timestamp.get(..10).unwrap_or(row.timestamp.as_str());

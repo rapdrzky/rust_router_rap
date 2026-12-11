@@ -415,6 +415,8 @@ async fn async_main(config: std::sync::Arc<config::Config>) -> i32 {
     store::logs::audit_close().await;
     tracing::info!("Flushing buffered usage rows");
     db::usage::usage_close(&shared_pool).await;
+    tracing::info!("Checkpointing SQLite WAL");
+    db::shutdown_checkpoint(&shared_pool).await;
     0
 }
 

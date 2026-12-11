@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     fetchLogs,
     fmtClock,
@@ -9,7 +9,12 @@
     type PublicLog,
   } from '../lib/public-api';
 
-  const LIMIT = 10;
+  /** The view never scrolls, so the page size is whatever fits the card:
+   *  measured from the rendered header and one row, so the phone card layout
+   *  (much taller rows) is counted correctly too. */
+  const LIMIT_MIN = 1;
+  const LIMIT_MAX = 25;
+  let pageSize = $state(10);
   const LIVE_THROTTLE_MS = 1_500;
   const STATUS_OPTIONS = ['all', '2xx', '4xx', '5xx'] as const;
   const PERIOD_OPTIONS = ['1h', '24h', '7d', 'all'] as const;
@@ -25,6 +30,35 @@
 
   let status = $state<string>(DEFAULT_STATUS);
   let period = $state<string>(DEFAULT_PERIOD);
+  let scroller: HTMLDivElement | undefined = $state();
+
+  /** Rows that fit the fixed row box without scrolling. */
+  function rowsThatFit(): number {
+    if (!scroller) return pageSize;
+    const head = scroller.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+    const tbody = scroller.querySelector('tbody');
+    const first = scroller.querySelector('tbody tr');
+    if (!tbody || !first) return pageSize;
+    const bodyStyle = getComputedStyle(tbody);
+    const pad = parseFloat(bodyStyle.paddingTop) + parseFloat(bodyStyle.paddingBottom);
+    const gap = parseFloat(getComputedStyle(first).marginBottom) || 0;
+    const pitch = first.getBoundingClientRect().height + gap;
+    if (pitch <= 0 || Number.isNaN(pitch)) return pageSize;
+    const available = scroller.clientHeight - head - pad - 2;
+    return Math.max(LIMIT_MIN, Math.min(LIMIT_MAX, Math.floor(available / pitch)));
+  }
+
+  /** Resize the page to the box; a change reloads once with the new limit. */
+  function refit() {
+    const next = rowsThatFit();
+    if (next === pageSize) return;
+    pageSize = next;
+    if (page > 0) {
+      page = 0;
+      syncUrl();
+    }
+    load();
+  }
 
   /** Timestamps of rows that appeared since the last load, for the short fade. */
   const newIds = new Set<string>();
@@ -64,7 +98,7 @@
     loading = true;
     try {
       const result = await fetchLogs(
-        { limit: LIMIT, offset: page * LIMIT, period, status },
+        { limit: pageSize, offset: page * pageSize, period, status },
         controller.signal,
       );
       if (id !== sequence) return;
@@ -85,6 +119,10 @@
       if (newIds.size && !newTimer) {
         newTimer = window.setTimeout(clearNewIds, 4_000);
       }
+      // The box is fixed, so re-measure how many of these rows it holds and
+      // reload once if the estimate was off (first paint, viewport resize).
+      await tick();
+      if (id === sequence) refit();
     } catch (e) {
       if (id !== sequence || (e as Error).name === 'AbortError') return;
       error = 'Unable to load request logs.';
@@ -147,6 +185,14 @@
     readUrlState();
     syncUrl();
     load();
+    // The row box size changes with the viewport; refit keeps the page count
+    // pinned to it so nothing ever needs to scroll.
+    let observer: ResizeObserver | undefined;
+    tick().then(() => {
+      if (!scroller) return;
+      observer = new ResizeObserver(() => refit());
+      observer.observe(scroller);
+    });
     const poll = window.setInterval(() => {
       if (!paused && !loading) load();
     }, 5_000);
@@ -160,6 +206,7 @@
       if (payload.row) refreshNewest();
     });
     return () => {
+      observer?.disconnect();
       window.clearInterval(poll);
       window.clearTimeout(liveTimer);
       events.close();
@@ -167,11 +214,11 @@
     };
   });
 
-  const totalPages = $derived(Math.max(1, Math.ceil(total / LIMIT)));
+  const totalPages = $derived(Math.max(1, Math.ceil(total / pageSize)));
   /** True when the status chip or the period select narrows the default view. */
   const filtered = $derived(status !== DEFAULT_STATUS || period !== DEFAULT_PERIOD);
-  const firstRow = $derived(total === 0 ? 0 : page * LIMIT + 1);
-  const lastRow = $derived(page * LIMIT + rows.length);
+  const firstRow = $derived(total === 0 ? 0 : page * pageSize + 1);
+  const lastRow = $derived(page * pageSize + rows.length);
 </script>
 
 <section class="wrap page">
@@ -247,9 +294,8 @@
   {/if}
 
   <div class="card table-card">
-    <!-- Scrollable region: focusable so keyboard users can pan a wide table. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Request logs table">
+    <!-- Fixed row area: the page size is fitted to it, so it never scrolls. -->
+    <div class="table-scroll" bind:this={scroller} role="region" aria-label="Request logs table">
       <table>
         <thead>
           <tr>
@@ -262,7 +308,7 @@
           </tr>
         </thead>
         <tbody>
-          {#if loading}
+          {#if loading && !rows.length}
             <tr>
               <td colspan="6" class="table-empty">Loading logs...</td>
             </tr>
@@ -289,7 +335,7 @@
                   </span>
                 </td>
                 <td class="num mono" data-label="Latency">{row.latency_ms} ms</td>
-                <td class="num mono" data-label="Time to first token">{row.ttft_ms === null ? '—' : fmtDuration(row.ttft_ms)}</td>
+                <td class="num mono" data-label="TTFT">{row.ttft_ms === null ? '—' : fmtDuration(row.ttft_ms)}</td>
                 <td class="num mono" data-label="Tokens">
                   {fmtNumber(row.prompt_tokens)} + {fmtNumber(row.completion_tokens)} + {fmtNumber(row.cached_tokens)}
                 </td>

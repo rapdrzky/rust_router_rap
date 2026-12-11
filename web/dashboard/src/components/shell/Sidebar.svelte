@@ -176,7 +176,7 @@
     <kbd class="rail-kbd" aria-hidden="true">⌘K</kbd>
   </button>
 
-  <nav class="rail-nav no-scrollbar" aria-label="Main navigation">
+  <nav class="rail-nav" aria-label="Main navigation">
     {#each GROUPS as group (group.key)}
       <div class="rail-group" role="group" aria-labelledby={`rail-group-${group.key}`}>
         <span class="rail-group-label" id={`rail-group-${group.key}`}>{group.label}</span>

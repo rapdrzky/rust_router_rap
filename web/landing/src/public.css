@@ -65,6 +65,23 @@ body.site {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* The home hero shares the fixed frame: the document never grows past the
+   viewport, the footer stays pinned, and a phone's taller hero pans inside
+   main without drawing a scrollbar. */
+body.site[data-page="home"] #app {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+body.site[data-page="home"] #app > main {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+body.site[data-page="home"] #app > main::-webkit-scrollbar { width: 0; height: 0; }
+
 /* Content pages use the same frame as the landing: the main row absorbs any
    free space so short pages pin the footer to the viewport bottom, while
    longer cards grow the frame and scroll under a footer at the end. */
@@ -79,16 +96,16 @@ body.site:not([data-page="home"]) #app > main {
   flex: 1 0 auto;
 }
 
-/* Status and logs can outgrow the viewport. Keep the same nav + footer frame
-   as the other public pages and scroll only the main row, so the footer stays
-   visible instead of dropping below the fold. The page bloom reaches past the
-   row's right edge, so that axis is clipped rather than scrollable. */
-body.site:is([data-page="status"], [data-page="logs"]) #app {
+/* Status, logs and bansos can outgrow the viewport. Keep the same nav + footer
+   frame as the other public pages and scroll only the main row, so the footer
+   stays visible instead of dropping below the fold. The page bloom reaches
+   past the row's right edge, so that axis is clipped rather than scrollable. */
+body.site:is([data-page="status"], [data-page="logs"], [data-page="bansos"], [data-page="keycheck"]) #app {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
 }
-body.site:is([data-page="status"], [data-page="logs"]) #app > main {
+body.site:is([data-page="status"], [data-page="logs"], [data-page="bansos"], [data-page="keycheck"]) #app > main {
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -101,7 +118,7 @@ body.site:is([data-page="status"], [data-page="logs"]) #app > main {
 }
 /* The page's own bottom pad already clears the footer on those rows; trim it
    so the scroll end does not stack two full gaps. */
-body.site:is([data-page="status"], [data-page="logs"]) .page { padding-bottom: 24px; }
+body.site:is([data-page="status"], [data-page="logs"], [data-page="bansos"], [data-page="keycheck"]) .page { padding-bottom: 24px; }
 
 /* Logs is a single-screen view: the page itself never scrolls. The card takes
    whatever height is left between the toolbar and the footer, and only the
@@ -129,12 +146,46 @@ body.site[data-page="logs"] .table-card {
 body.site[data-page="logs"] .table-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
+  /* Fixed view: the row count is fitted to this box, so it neither scrolls
+     nor draws a scrollbar. No wheel, touch or keyboard panning here. */
+  overflow: hidden;
 }
 body.site[data-page="logs"] thead th { position: sticky; top: 0; z-index: 2; }
 body.site[data-page="logs"] .table-foot { flex: none; padding: 10px 18px; }
+body.site[data-page="logs"] #app > main,
+body.site[data-page="logs"] .table-scroll {
+  scrollbar-width: none;
+}
+body.site[data-page="logs"] .table-scroll::-webkit-scrollbar,
+body.site[data-page="logs"] #app > main::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
 
+
+/* Status holds the same one-screen shape: its cards are short enough to sit
+   above the footer, so it drops the scroll clearance the table pages reserve.
+   Nothing is clipped — the page only scrolls on short viewports, where the
+   footer stays in place and the last card still clears it. */
+body.site[data-page="status"] #app > main { padding-bottom: 0; }
+body.site[data-page="status"] .page { padding-bottom: 8px; }
+body.site[data-page="status"] .metrics { margin-top: 20px; }
+body.site[data-page="status"] .metric { padding: 18px; }
+body.site[data-page="status"] .status-panel { margin-top: 12px; }
+body.site[data-page="status"] .status-panel .card-head { padding: 12px 20px; }
+body.site[data-page="status"] .status-panel .card-body { padding: 12px 20px; }
+
+/* Bansos gets the same one-screen shape: two short cards above the footer on
+   laptop heights. The page only scrolls when the cards stack on a phone. */
+body.site[data-page="bansos"] #app > main { padding-bottom: 0; }
+body.site[data-page="bansos"] .page { padding-bottom: 8px; }
+body.site[data-page="bansos"] .grid-2 { margin-top: 20px; }
+
+/* The key check page is short until a key is inspected; then the result card
+   can outgrow the viewport. It keeps the same fixed frame, so the footer stays
+   put and only the card column scrolls. */
+body.site[data-page="keycheck"] #app > main { padding-bottom: 12px; }
+body.site[data-page="keycheck"] .page { padding-bottom: 0; }
 
 /* Faint grid and a single ambient crimson wash: atmosphere, not decoration. */
 body.site::before,
@@ -353,6 +404,9 @@ p { text-wrap: pretty; }
   flex: 1; display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
   align-items: center; gap: clamp(24px, 4vw, 56px);
   padding: clamp(8px, 2vh, 24px) 0;
+  /* The bloom's blur and the card shadows are decoration; keep them from
+     adding scrollable overflow to the fixed main row. */
+  contain: paint;
 }
 .hero > * { position: relative; z-index: 1; }
 /* A single slow bloom behind the code card gives the dark canvas depth. */
@@ -685,11 +739,16 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .sub-name { flex: 1; min-width: 0; }
 .sub-state { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
-/* 30 day uptime strip: one thin column per day, states drawn from the same
-   green, crimson and muted values used elsewhere on the page. */
+/* Uptime strip: one thin column per day, states drawn from the same green,
+   crimson and muted values used elsewhere on the page. The 180-day card is
+   the widest, so its columns shrink instead of overflowing the card. */
 .uptime-days { display: flex; gap: 2px; height: 10px; }
+.uptime-days[data-span="180"] { gap: 1px; }
+@media (max-width: 480px) {
+  .uptime-days[data-span="180"] { gap: 0; }
+}
 .uptime-day {
-  display: block; flex: 1 1 0; min-width: 2px; height: 100%;
+  display: block; flex: 1 1 0; min-width: 0; height: 100%;
   border-radius: 2px; background: rgb(245 235 230 / 0.14);
 }
 .uptime-day[data-state="up"] { background: rgb(34 160 86 / 0.7); }
@@ -846,19 +905,47 @@ th {
 }
 td { padding: 11px 14px; border-bottom: 1px solid rgb(245 235 230 / 0.07); vertical-align: middle; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
+/* The fixed row box is a whole number of rows only if each row is a bit
+   shorter than the default table row; phones keep their own card padding. */
+@media (min-width: 641px) {
+  body.site[data-page="logs"] td { padding: 10px 14px; }
+}
 th.num, td.num { text-align: right; white-space: nowrap; }
 td.time { color: var(--muted); }
-/* Rows that just arrived stay visible: a brief tint plus a short left rule. */
-tbody tr.is-new td, tbody tr.is-new:hover td { background: rgb(255 122 128 / 0.07); }
-tbody tr.is-new:hover td:first-child { box-shadow: inset 3px 0 0 #ff7a80; }
+/* Rows that just arrived announce themselves: a rising entrance, a crimson
+   wash that cools from accent to neutral, and an edge that stays lit for the
+   whole new-row window so the eye catches the new line immediately. */
 tbody tr:hover { background: rgb(245 235 230 / 0.03); }
+tbody tr.is-new { animation: new-row-in 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+tbody tr.is-new td { animation: new-row-wash 4s ease-out both; }
+tbody tr.is-new td:first-child { position: relative; }
+tbody tr.is-new td:first-child::before {
+  content: '';
+  position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
+  border-radius: 2px;
+  background: #ff5e66;
+  box-shadow: 0 0 10px rgb(224 36 46 / 0.55);
+  animation: new-row-bar 4s ease-out both;
+}
 @keyframes new-row-in {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: none; }
 }
-tbody tr.is-new { animation: new-row-in 420ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+@keyframes new-row-wash {
+  0% { background-color: rgb(255 94 102 / 0.24); }
+  40% { background-color: rgb(255 94 102 / 0.12); }
+  100% { background-color: rgb(255 94 102 / 0.03); }
+}
+@keyframes new-row-bar {
+  0% { opacity: 0; transform: scaleY(0.2); }
+  10% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 1; transform: scaleY(1); }
+}
 @media (prefers-reduced-motion: reduce) {
-tbody tr.is-new { animation: none; }
+  tbody tr.is-new,
+  tbody tr.is-new td,
+  tbody tr.is-new td:first-child::before { animation: none; }
+  tbody tr.is-new td { background: rgb(255 94 102 / 0.12); }
 }
 .status-cell { display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
 .status-cell.ok .dot { background: #22a056; box-shadow: 0 0 0 3px rgb(34 160 86 / 0.16); }
@@ -875,32 +962,40 @@ tbody tr.is-new { animation: none; }
 .pager { display: flex; gap: 8px; }
 
 /* Phones: the table becomes a stack of labeled cards, so every column reads
-   without horizontal panning; the hidden thead labels move into data-label. */
+   without horizontal panning; the hidden thead labels move into data-label.
+   Fields pair up two per line so more requests fit the fixed row box. */
 @media (max-width: 640px) {
   .table-scroll { overflow-x: visible; overscroll-behavior-x: auto; }
   table { display: block; min-width: 0; }
   thead { display: none; }
   tbody { display: block; padding: 12px; }
   tbody tr {
-    display: block; margin: 0 0 10px; padding: 10px 14px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px; margin: 0 0 10px; padding: 9px 12px;
     border: 1px solid var(--line); border-radius: var(--radius-sm);
     background: #171214;
   }
   tbody tr:last-child { margin-bottom: 0; }
   td {
-    display: block; padding: 6px 0;
-    border-bottom: 1px solid rgb(245 235 230 / 0.06);
+    display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px;
+    flex-wrap: wrap; min-width: 0; padding: 4px 0; border-bottom: 0;
     text-align: right; white-space: normal;
   }
-  td:last-child { padding-bottom: 0; border-bottom: 0; }
+  td:first-child {
+    grid-column: 1 / -1; padding-bottom: 6px; margin-bottom: 2px;
+    border-bottom: 1px solid rgb(245 235 230 / 0.06);
+  }
+  td:last-child { grid-column: 1 / -1; padding-bottom: 0; }
   td::before {
-    content: attr(data-label); float: left; margin-right: 12px;
+    content: attr(data-label); float: none; margin: 0; flex: none;
     font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
     text-transform: uppercase; color: var(--muted);
   }
   /* Empty and loading rows: one full-width, centered cell, no card chrome. */
-  tbody tr:has(> td.table-empty) { margin: 0; padding: 0; border: 0; background: none; }
-  td.table-empty { padding: 44px 16px; border: 0; text-align: center; }
+  tbody tr:has(> td.table-empty) {
+    display: block; margin: 0; padding: 0; border: 0; background: none;
+  }
+  td.table-empty { display: block; padding: 44px 16px; border: 0; text-align: center; }
   td.table-empty::before { content: none; }
 }
 
@@ -1148,7 +1243,7 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   .code-tab, .auth-alt, .pw-toggle { min-height: 44px; }
   .code-tab { padding: 3px 14px; }
   .pw-toggle { width: 44px; height: 44px; right: 0; }
-  .links a, .footer-nav a, .codefoot a {
+  .links a, .codefoot a {
     min-height: 44px; display: inline-flex; align-items: center;
   }
 }
@@ -1241,6 +1336,52 @@ html.spa-nav .authcard { animation: none; }
 
 @media (max-height: 520px) {
   .nav-inner { min-height: 54px; }
+}
+
+/* Single-column hero (tablet and small-laptop widths): the stacked layout is
+   compacted so it too stays on one screen instead of panning inside main. */
+@media (min-width: 641px) and (max-width: 1200px) {
+  .hero { padding: 6px 0; gap: 12px; }
+  .hero-copy { gap: 14px; }
+  .hero-title { font-size: clamp(1.8rem, 4vw, 2.4rem); }
+  .hero .codecard { margin-top: 0; }
+  .hero .codecard-head { padding: 7px 12px; }
+  .hero .code-note { display: none; }
+  .hero .codeblock { padding: 8px 12px; font-size: 9.5px; line-height: 1.2; }
+  .hero .codefoot { padding: 6px 12px; font-size: 11px; }
+}
+
+/* Very short single-column screens: drop the last decorative row of the code
+   card so the hero still holds one screen. */
+@media (min-width: 641px) and (max-width: 1200px) and (max-height: 760px) {
+  .hero { padding: 4px 0; gap: 10px; }
+  .hero .codeblock { padding: 6px 10px; line-height: 1.1; }
+  .hero .codefoot { display: none; }
+}
+
+/* Phones: the hero is compacted so the whole landing fits one screen like
+   every other page; nothing pans or clips at 844 pt tall and up. */
+@media (max-width: 640px) {
+  .hero { padding: 14px 0; gap: 13px; }
+  .hero-copy { gap: 14px; }
+  .hero .codecard { margin-top: 0; }
+  .hero .codecard-head { padding: 8px 12px; }
+  .hero .code-note { display: none; }
+  .hero .codeblock { padding: 8px 10px; font-size: 10px; line-height: 1.25; }
+  .hero .codefoot { padding: 7px 12px; font-size: 11px; }
+}
+
+/* Short phones (around 360×740): trim the code card's last row and line
+   height so the hero still fits without panning. */
+@media (max-width: 640px) and (max-height: 760px) {
+  .hero .codeblock { font-size: 9px; line-height: 1.15; }
+  .hero .codefoot { display: none; }
+}
+
+@media (max-width: 640px) and (max-height: 700px) {
+  .hero { padding: 6px 0; gap: 8px; }
+  .hero-copy { gap: 10px; }
+  .hero .codeblock { line-height: 1.1; }
 }
 
 

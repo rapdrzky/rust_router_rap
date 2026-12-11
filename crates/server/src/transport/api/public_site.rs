@@ -21,6 +21,9 @@ pub fn mark_started() {
     LazyLock::force(&STARTED);
 }
 
+/// The longest range the status page offers; shorter cards are slices of it.
+const UPTIME_HISTORY_DAYS: i64 = 180;
+
 const PUBLIC_MAX_PER_MINUTE: usize = 120;
 const MAX_LOG_LIMIT: u64 = 100;
 const MAX_LOG_OFFSET: u64 = 10_000;
@@ -93,17 +96,17 @@ pub async fn status(
         .fetch_one(&*pool)
         .await
         .is_ok();
-    let db_latency_ms = db_started.elapsed().as_millis() as i64;
+    let db_latency_ms = db_started.elapsed().as_secs_f64() * 1000.0;
 
     let providers_configured = state.engine.get_all_providers().await.len() as i64;
 
     let now = engine::domain::time::now_wib();
-    let runs = match store::uptime::runs_since(&pool, 30).await {
+    let runs = match store::uptime::runs_since(&pool, UPTIME_HISTORY_DAYS).await {
         Ok(runs) => runs,
         Err(e) => return internal("public status runs", e),
     };
-    let spans = store::uptime::collapse(&runs, &now, 30);
-    let days = store::uptime::day_buckets(&spans, &now, 30);
+    let spans = store::uptime::collapse(&runs, &now, UPTIME_HISTORY_DAYS);
+    let days = store::uptime::day_buckets(&spans, &now, UPTIME_HISTORY_DAYS);
     let started_at = runs
         .iter()
         .find(|run| run.stopped_at.is_none())
@@ -124,7 +127,7 @@ pub async fn status(
             "started_at": started_at,
             "db_ok": db_ok,
             "db_latency_ms": db_latency_ms,
-            "server_latency_ms": request_started.elapsed().as_millis() as i64,
+            "server_latency_ms": request_started.elapsed().as_secs_f64() * 1000.0,
             "providers_configured": providers_configured,
             "resources": resources,
             "days": days,
@@ -219,11 +222,15 @@ pub async fn logs(
         .filter(|q| !q.is_empty());
 
     let mut rows_sql = String::from(
+        // TTFT is only sampled on streams. For a non-stream reply the first
+        // token arrives with the finished body, so the reported time to first
+        // token is the request latency; failed rows keep NULL (no token).
         "SELECT u.timestamp, u.provider_name, \
                 COALESCE(NULLIF(u.model_requested, ''), NULLIF(u.model_actual, ''), ''), \
                 COALESCE(NULLIF(u.model_actual, ''), ''), \
                 COALESCE(u.status_code, 0), \
-                COALESCE(u.latency_ms, 0), u.ttft_ms, \
+                COALESCE(u.latency_ms, 0), \
+                COALESCE(u.ttft_ms, CASE WHEN COALESCE(u.status_code, 0) < 400 THEN u.latency_ms END), \
                 COALESCE(u.prompt_tokens, 0), \
                 COALESCE(u.completion_tokens, 0), COALESCE(u.cached_tokens, 0), u.attempts \
          FROM usage_logs u WHERE 1=1",

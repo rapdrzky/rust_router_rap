@@ -3,6 +3,10 @@ use anyhow::Result;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use std::str::FromStr;
+/// Stamped into the database header so a `RAPROUTER_DATABASE_PATH` pointing at
+/// some other application's SQLite file is refused instead of migrated in place.
+const APPLICATION_ID: i64 = 0x5252_5054; // "RRPT"
+
 const RETIRED_TABLES: &[&str] = &[
     "playground_memories",
     "playground_assistant",
@@ -430,6 +434,28 @@ async fn converge_schema_columns(pool: &SqlitePool, schema_sql: &str) {
     }
 }
 
+/// Refuses a database file that belongs to another application. Databases
+/// created before the id was introduced have 0 and are adopted in place.
+async fn ensure_application_id(pool: &SqlitePool, path: &str) -> Result<()> {
+    let current: i64 = sqlx::query_scalar("PRAGMA application_id")
+        .fetch_one(pool)
+        .await?;
+    if current != 0 && current != APPLICATION_ID {
+        anyhow::bail!(
+            "refusing to use {path}: it is not a Rap Router database \
+             (application_id 0x{current:08x})"
+        );
+    }
+    if current == 0 {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PRAGMA application_id = {APPLICATION_ID}"
+        )))
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Reads a MiB-sized knob from the environment, clamped into range.
 fn env_mb(name: &str, default: u32, min: u32, max: u32) -> u32 {
     std::env::var(name)
@@ -452,7 +478,23 @@ pub async fn init_db(path: &str) -> Result<SqlitePool> {
         .foreign_keys(true)
         .pragma("cache_size", format!("-{}", cache_mb * 1024))
         .pragma("mmap_size", (u64::from(mmap_mb) * 1024 * 1024).to_string())
-        .pragma("wal_autocheckpoint", "1000");
+        .pragma("wal_autocheckpoint", "1000")
+        // A checkpoint cannot shrink the WAL while a reader holds a snapshot;
+        // without a limit the file can stay at its worst-case size. 64 MiB is
+        // several times the 100-page autocheckpoint threshold.
+        .pragma("journal_size_limit", (64 * 1024 * 1024).to_string())
+        // Fresh databases get incremental auto-vacuum, so pages freed by the
+        // usage-retention sweep can be returned to the filesystem by the daily
+        // maintenance job. Existing databases keep their current mode; this
+        // pragma is a no-op there because auto_vacuum needs a VACUUM to change.
+        .pragma("auto_vacuum", "incremental")
+        // The schema is entirely owned by this binary; disabling trusted_schema
+        // stops a planted view/trigger from invoking extension behaviour.
+        .pragma("trusted_schema", "off")
+        // Recommended for long-lived databases: retire connections with
+        // `PRAGMA optimize` bounded to 400 rows per index instead of a full
+        // ANALYZE scan.
+        .optimize_on_close(true, Some(400));
     let pool_max = std::env::var("RAPROUTER_DB_POOL_MAX")
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
@@ -488,6 +530,7 @@ pub async fn init_db(path: &str) -> Result<SqlitePool> {
             }
         }
     }
+    ensure_application_id(&pool, path).await?;
     converge_columns(&pool, LATE_COLUMNS).await?;
     let schema_sql = include_str!("../../migrations/schema.sql");
     sqlx::raw_sql(schema_sql).execute(&pool).await?;

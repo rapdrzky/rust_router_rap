@@ -25,14 +25,15 @@
 .ks-bulk-menu { flex: none; }
 
 /* ---------- Table ---------- */
-.ks-table-wrap { max-width: 100%; overflow: visible; }
+/* Every column ships; below 1000px the card scrolls sideways instead of
+   dropping metrics, and the hint above the table says so. */
+.ks-table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 .ks-table { min-width: 0; }
 /* Sticky head: the only surface step inside the panel; the last column drops
    to the card corner. Muted instead of faint: 10px caps need 4.5:1. */
 .ks-table thead th { z-index: 3; background: var(--surface-2); color: var(--text-muted); }
 .ks-table thead th:first-child { border-top-left-radius: 13px; padding-left: var(--space-5); }
 .ks-table thead th:last-child { border-top-right-radius: 13px; padding-right: var(--space-5); }
-.ks-table th.ks-col-wide, .ks-table td.ks-col-wide { display: none; }
 .ks-table th.ks-col-acts, .ks-table td.ks-col-acts { width: 1%; white-space: nowrap; }
 .ks-table tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 
@@ -195,16 +196,28 @@
 .ks-skel-row .skeleton + .skeleton { margin-top: 0; }
 
 /* ---------- Responsive ---------- */
-@media (min-width: 1100px) {
-  .ks-table th.ks-col-wide,
-  .ks-table td.ks-col-wide { display: table-cell; }
+/* Between tablet and desktop the card scrolls sideways; the hint is the
+   visible affordance for the columns that used to be dropped outright. */
+.ks-table-hint {
+  display: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+  font: 400 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
+@media (min-width: 721px) and (max-width: 999px) {
+  .ks-table-hint { display: block; }
+}
+
 @media (max-width: 720px) {
   .ks-toolbar { align-items: stretch; }
   .ks-toolbar-search { flex: 1 1 100%; }
   .ks-toolbar-search .ui-search { max-width: none; }
   .ks-toolbar > .ui-toolbar-spacer { display: none; }
-  /* Rows become cards; every measured cell keeps its label. */
+  /* Rows become cards: identity and status on one line, a labelled meta
+     band under it, actions last. Nothing measured is dropped. */
   .ks-table-wrap { overflow: visible; }
   .ks-table { display: block; min-width: 0; }
   .ks-table thead { display: none; }
@@ -215,8 +228,10 @@
     padding: var(--space-3);
   }
   .ks-table tbody tr {
-    display: block;
-    padding: var(--space-3);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--space-4);
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     background: var(--surface-1);
@@ -226,11 +241,22 @@
   .ks-table tbody td {
     display: block;
     width: 100%;
+    min-width: 0;
     padding: 0;
     border: 0;
     white-space: normal;
     text-align: left;
   }
+  .ks-table tbody td:nth-child(1) { grid-area: 1 / 1; }
+  .ks-table tbody td:nth-child(2) { grid-area: 1 / 2; align-self: start; justify-self: end; }
+  .ks-table tbody td:nth-child(2)[data-label]::before { display: none; }
+  .ks-table tbody td:nth-child(3) {
+    grid-area: 2 / 1 / auto / -1;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  .ks-table tbody td:nth-child(4) { grid-area: 3 / 1; }
+  .ks-table tbody td:nth-child(5) { grid-area: 3 / 2; }
   .ks-table td[data-label]::before {
     content: attr(data-label);
     display: block;
@@ -241,10 +267,16 @@
     color: var(--text-muted);
   }
   .ks-table .is-num { text-align: left; }
-  .ks-table td.ks-col-acts { margin-top: var(--space-3); }
+  .ks-table td.ks-col-acts {
+    grid-area: 4 / 1 / auto / -1;
+    margin-top: 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
 
   .ks-usage-text { justify-content: flex-start; white-space: normal; }
   .ks-mask { max-width: 100%; }
+  .ks-id-sub { flex-wrap: wrap; row-gap: var(--space-1); }
 
   .ks-acts { justify-content: flex-start; flex-wrap: wrap; }
   .ks-act { flex: 1 1 auto; justify-content: center; }
@@ -496,7 +528,38 @@
 .ks-usage-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
   gap: var(--space-4);
+}
+/* One stat = value on its own line, label under it, never inline. The
+   micro-dollar readout is nine characters wide, so the number scales with
+   the viewport instead of colliding with its neighbour. */
+.ks-stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ks-stat-v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 650 clamp(16px, 5vw, 24px)/1.15 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ks-stat-l {
+  font: 600 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ks-stat-sub {
+  font: 400 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
 }
 
 /* Daily series: one column per active day, crimson bars over a hairline. */
@@ -555,15 +618,55 @@
 .ks-model-num { color: var(--text-muted); }
 .ks-model-cost { color: var(--text-muted); min-width: 5.5rem; text-align: right; }
 
-/* Recent rows stay narrow-friendly: numbers right, text clipped. */
+/* Recent rows stay narrow-friendly: numbers right, text clipped. The table
+   is the desktop reading; below 640px the same records render as labelled
+   cards so no column has to be scrolled inside the sheet. */
 .ks-recent { min-width: 0; }
 .ks-recent th, .ks-recent td { white-space: nowrap; }
 .ks-recent th.is-num, .ks-recent td.is-num { text-align: right; }
 .ks-recent-model { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.ks-recent-cards { display: none; list-style: none; margin: 0; padding: 0; }
+.ks-recent-card {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.ks-rc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.ks-rc-k {
+  display: block;
+  font: 600 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ks-rc-v { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--text); }
+.ks-rc-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+.ks-rc-f { min-width: 0; }
+.ks-rc-f:first-child { grid-column: 1 / -1; }
+.ks-rc-f dd { margin: 0; }
+
 @media (max-width: 720px) {
-  .ks-usage-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ks-usage-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-4); }
   .ks-model-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .ks-model-track { display: none; }
   .ks-recent-model { max-width: 7rem; }
+}
+
+@media (max-width: 640px) {
+  .ks-recent-table { display: none; }
+  .ks-recent-cards { display: flex; flex-direction: column; gap: var(--space-2); }
 }

@@ -478,6 +478,23 @@
   .rail-nav .rail-item { min-height: var(--tap-min); }
 }
 
+/* Short viewports: eleven 44px rows plus three caps labels overflow a 768px
+   rail once head, search and foot are taken out. Tighten only the air around
+   them (chrome.css already drops the row gap and loads after this file, so
+   these selectors carry one extra class to win the cascade). Row height stays
+   at --tap-min, coarse pointer or not. */
+.rail .rail-nav { scrollbar-color: rgb(var(--line-rgb) / 0.45) transparent; }
+@media (max-height: 800px) {
+  .rail .rail-head { min-height: 48px; }
+  .rail .rail-search { margin-block: var(--space-1); }
+  .rail .rail-nav { gap: 0; padding-block: 0; }
+  .rail .rail-nav .rail-group { gap: 1px; }
+  .rail .rail-nav .rail-group + .rail-group { margin-top: var(--space-1); }
+  .rail .rail-group-label { padding-bottom: 2px; line-height: 12px; }
+  .rail .rail-endpoint { padding-block: 2px; }
+  .rail .rail-foot { gap: var(--space-1); padding-block: 6px; }
+}
+
 /* ---------- Board rhythm ---------- */
 main.board {
   min-width: 0; background: transparent;

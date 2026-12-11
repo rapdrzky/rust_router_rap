@@ -41,6 +41,8 @@
       avg_latency_ms?: number;
       last_client_ip?: string;
       last_client_region?: string;
+      /** Present when the list summary starts carrying recorded spend. */
+      cost_micro_usd?: number;
     };
   }
 
@@ -229,6 +231,9 @@
             avg_latency_ms: f.usage?.avg_latency_ms,
             last_client_ip: f.usage?.last_client_ip ?? undefined,
             last_client_region: f.usage?.last_client_region ?? undefined,
+            // The generated list schema omits spend; carry it when the
+            // response includes it so the card never needs a second fetch.
+            cost_micro_usd: (f.usage as { cost_micro_usd?: number } | undefined)?.cost_micro_usd,
           },
         })),
       );
@@ -863,9 +868,17 @@
     return Math.round(((u.cached_tokens || 0) / total) * 100);
   }
 
-  function usageTokens(u: { prompt_tokens?: number; completion_tokens?: number } | null | undefined): number {
+  // Key summaries name the pair input_tokens/output_tokens; request rows name
+  // the same counts prompt_tokens/completion_tokens. Prefer the summary pair
+  // and fall back per field, so a key row never reads zero while it has usage.
+  function usageTokens(u: {
+    input_tokens?: number;
+    output_tokens?: number;
+    prompt_tokens?: number;
+    completion_tokens?: number;
+  } | null | undefined): number {
     if (!u) return 0;
-    return (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0);
+    return (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.output_tokens ?? u.completion_tokens ?? 0);
   }
 
   function timeAgo(ts: string | null | undefined): string {
@@ -926,6 +939,11 @@
   function keyLastUsed(k: ApiKeyRow | null): string {
     const last = k && k.usage && k.usage.last_used;
     return last ? timeAgo(last) : 'never';
+  }
+
+  /** Noun agreement for counts: one failed request, two failed requests. */
+  function plural(n: number, one: string, many: string): string {
+    return Math.round(n) === 1 ? one : many;
   }
 
   function keyExpiryText(k: ApiKeyRow | null): string {
@@ -1301,15 +1319,16 @@
 
   {#if apiKeys.length > 0 && keyRows().length > 0}
     <section class="ui-panel ks-table-card" aria-label="API key list">
+      <p class="ks-table-hint">Scroll sideways for usage, expiry, and last used.</p>
       <div class="ui-table-wrap ks-table-wrap">
       <table class="ui-table ks-table">
         <thead>
           <tr>
             <th>Key</th>
             <th>Status</th>
-            <th class="is-num ks-col-wide">Usage</th>
-            <th class="is-num ks-col-wide">Expires</th>
-            <th class="is-num ks-col-wide">Last used</th>
+            <th class="is-num">Usage</th>
+            <th class="is-num">Expires</th>
+            <th class="is-num">Last used</th>
             <th class="is-num ks-col-acts">Actions</th>
           </tr>
         </thead>
@@ -1339,19 +1358,23 @@
               <td data-label="Status">
                 <span class="ui-status {keyStateClass(k)}">{keyStatusLabel(k)}</span>
               </td>
-              <td class="is-num ks-col-wide" data-label="Usage">
+              <td class="is-num" data-label="Usage">
                 <span class="ks-usage-text">
-                  <b>{number((k.usage?.requests ?? 0))}</b> requests
+                  <b>{number((k.usage?.requests ?? 0))}</b> {plural(k.usage?.requests ?? 0, 'request', 'requests')}
                   <span class="ui-muted">·</span>
                   <b>{number(usageTokens(k.usage))}</b> tokens
                   <span class="ui-muted">·</span>
                   <b class:ks-bad={(k.usage?.failed ?? 0) > 0}>{number((k.usage?.failed ?? 0))}</b> failed
+                  {#if k.usage?.cost_micro_usd != null}
+                    <span class="ui-muted">·</span>
+                    <b>{usdMicro(k.usage.cost_micro_usd)}</b> cost
+                  {/if}
                 </span>
               </td>
-              <td class="is-num ks-col-wide" data-label="Expires">
+              <td class="is-num" data-label="Expires">
                 <span class="ui-num {keyExpiryClass(k)}">{keyExpiryText(k)}</span>
               </td>
-              <td class="is-num ks-col-wide" data-label="Last used">
+              <td class="is-num" data-label="Last used">
                 <span class="ui-num">{keyLastUsed(k)}</span>
               </td>
               <td class="is-num ks-col-acts" data-label="Actions">
@@ -1844,21 +1867,22 @@
               <section class="ui-card">
                 <div class="ui-card-head"><h3 class="ui-card-title">{usageDays}-day summary</h3></div>
                 <div class="ui-card-body ks-usage-stats">
-                  <div class="ui-stat">
-                    <span class="ui-num ui-stat-value">{number(u.totals.requests)}</span>
-                    <span class="ui-stat-meta">requests</span>
+                  <div class="ks-stat">
+                    <span class="ui-num ks-stat-v">{number(u.totals.requests)}</span>
+                    <span class="ks-stat-l">{plural(u.totals.requests, 'request', 'requests')}</span>
                   </div>
-                  <div class="ui-stat">
-                    <span class="ui-num ui-stat-value">{number(u.totals.tokens_in + u.totals.tokens_out)}</span>
-                    <span class="ui-stat-meta">{number(u.totals.tokens_in)} in · {number(u.totals.tokens_out)} out</span>
+                  <div class="ks-stat">
+                    <span class="ui-num ks-stat-v">{number(u.totals.tokens_in + u.totals.tokens_out)}</span>
+                    <span class="ks-stat-l">tokens</span>
+                    <span class="ks-stat-sub">{number(u.totals.tokens_in)} in · {number(u.totals.tokens_out)} out</span>
                   </div>
-                  <div class="ui-stat">
-                    <span class="ui-num ui-stat-value">{usdMicro(u.totals.cost_micro_usd)}</span>
-                    <span class="ui-stat-meta">cost</span>
+                  <div class="ks-stat">
+                    <span class="ui-num ks-stat-v">{usdMicro(u.totals.cost_micro_usd)}</span>
+                    <span class="ks-stat-l">cost</span>
                   </div>
-                  <div class="ui-stat">
-                    <span class="ui-num ui-stat-value" class:ks-bad={u.totals.errors > 0}>{number(u.totals.errors)}</span>
-                    <span class="ui-stat-meta">failed requests</span>
+                  <div class="ks-stat">
+                    <span class="ui-num ks-stat-v" class:ks-bad={u.totals.errors > 0}>{number(u.totals.errors)}</span>
+                    <span class="ks-stat-l">{plural(u.totals.errors, 'failed request', 'failed requests')}</span>
                   </div>
                 </div>
               </section>
@@ -1912,7 +1936,7 @@
                 <div class="ui-card-head"><h3 class="ui-card-title">Recent requests</h3></div>
                 <div class="ui-card-body">
                   {#if u.recent.length}
-                    <div class="ui-table-wrap">
+                    <div class="ui-table-wrap ks-recent-table">
                       <table class="ui-table ks-recent">
                         <thead>
                           <tr>
@@ -1940,6 +1964,42 @@
                         </tbody>
                       </table>
                     </div>
+                    <ol class="ks-recent-cards">
+                      {#each u.recent as r, i (r.timestamp + '#' + i)}
+                        <li class="ks-recent-card">
+                          <div class="ks-rc-top">
+                            <span class="min-w-0">
+                              <span class="ks-rc-k">time</span>
+                              <span class="ui-num ks-rc-v">{dateTime(r.timestamp)}</span>
+                            </span>
+                            <span class="ui-status {r.status_code >= 400 ? 'ui-status-danger' : 'ui-status-ok'}"
+                                  aria-label={'HTTP status ' + r.status_code}>{r.status_code}</span>
+                          </div>
+                          <dl class="ks-rc-meta">
+                            <div class="ks-rc-f">
+                              <dt class="ks-rc-k">model</dt>
+                              <dd class="ks-rc-v" title={r.model}>{r.model || '-'}</dd>
+                            </div>
+                            <div class="ks-rc-f">
+                              <dt class="ks-rc-k">provider</dt>
+                              <dd class="ks-rc-v">{r.provider_name || '-'}</dd>
+                            </div>
+                            <div class="ks-rc-f">
+                              <dt class="ks-rc-k">tokens</dt>
+                              <dd class="ui-num ks-rc-v">{number(usageTokens(r))}</dd>
+                            </div>
+                            <div class="ks-rc-f">
+                              <dt class="ks-rc-k">cost</dt>
+                              <dd class="ui-num ks-rc-v">{usdMicro(r.cost_micro_usd)}</dd>
+                            </div>
+                            <div class="ks-rc-f">
+                              <dt class="ks-rc-k">latency</dt>
+                              <dd class="ui-num ks-rc-v">{number(r.latency_ms)} ms</dd>
+                            </div>
+                          </dl>
+                        </li>
+                      {/each}
+                    </ol>
                   {:else}
                     <p class="ui-help">No requests recorded.</p>
                   {/if}

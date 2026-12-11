@@ -4,6 +4,7 @@ use axum::response::IntoResponse;
 use engine::SharedState;
 use engine::errors::ApiError;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 /// Window for the daily series, totals, and top models. `recent` always shows
 /// the ten latest requests so an old key still exposes its last activity.
@@ -18,6 +19,43 @@ const MAX_DAYS: i64 = 90;
 
 pub fn clamp_days(days: Option<i64>) -> i64 {
     days.unwrap_or(DEFAULT_DAYS).clamp(MIN_DAYS, MAX_DAYS)
+}
+
+/// One key/day/model bucket from `usage_daily`, or from `usage_logs` for days
+/// that have no rollup yet. Binds: key id, since, key id, since.
+const USAGE_UNION_SQL: &str = "\
+    WITH daily AS ( \
+        SELECT day AS day, model AS model, \
+               COALESCE(SUM(requests), 0) AS requests, \
+               COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, \
+               COALESCE(SUM(completion_tokens), 0) AS completion_tokens, \
+               COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd \
+        FROM usage_daily WHERE key_id = ? AND day >= date(datetime('now', '+7 hours'), ?) \
+        GROUP BY day, model \
+    ), \
+    gap AS ( \
+        SELECT date(timestamp) AS day, COALESCE(model_requested, '') AS model, \
+               COUNT(*) AS requests, \
+               COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, \
+               COALESCE(SUM(completion_tokens), 0) AS completion_tokens, \
+               COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd \
+        FROM usage_logs WHERE key_id = ? \
+          AND timestamp >= datetime('now', '+7 hours', 'start of day', ?) \
+          AND date(timestamp) NOT IN (SELECT day FROM daily) \
+        GROUP BY date(timestamp), COALESCE(model_requested, '') \
+    ) \
+    SELECT day, model, requests, prompt_tokens, completion_tokens, cost_micro_usd FROM daily \
+    UNION ALL \
+    SELECT day, model, requests, prompt_tokens, completion_tokens, cost_micro_usd FROM gap";
+
+#[derive(Debug, sqlx::FromRow)]
+struct UsageBucket {
+    day: String,
+    model: String,
+    requests: i64,
+    prompt_tokens: i64,
+    completion_tokens: i64,
+    cost_micro_usd: i64,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -122,20 +160,67 @@ async fn load_key_usage(
     .await?
     .ok_or_else(|| ApiError::not_found("key_not_found", format!("no secret key with id {id}")))?;
 
-    // `usage_daily` outlives raw rows, so it drives the series and totals.
+    // `usage_daily` outlives raw rows, so a rolled-up day is authoritative.
+    // Days missing a rollup (old data, seeds, a failed writer) are backfilled
+    // from `usage_logs`; the union never mixes both sources for one day.
     // The cutoff includes today, so days = 30 means today plus the 29 before.
     let since = format!("-{} days", days - 1);
 
-    let (requests, tokens_in, tokens_out, cost_micro_usd) =
-        sqlx::query_as::<_, (i64, i64, i64, i64)>(
-            "SELECT COALESCE(SUM(requests), 0), COALESCE(SUM(prompt_tokens), 0), \
-         COALESCE(SUM(completion_tokens), 0), COALESCE(SUM(cost_micro_usd), 0) \
-         FROM usage_daily WHERE key_id = ? AND day >= date(datetime('now', '+7 hours'), ?)",
-        )
+    let buckets = sqlx::query_as::<_, UsageBucket>(USAGE_UNION_SQL)
         .bind(id)
         .bind(&since)
-        .fetch_one(&**state)
+        .bind(id)
+        .bind(&since)
+        .fetch_all(&**state)
         .await?;
+
+    let mut totals = UsageTotals::default();
+    let mut per_day: BTreeMap<String, (i64, i64, i64)> = BTreeMap::new();
+    let mut per_model: HashMap<String, (i64, i64, i64)> = HashMap::new();
+
+    for bucket in buckets {
+        totals.requests += bucket.requests;
+        totals.tokens_in += bucket.prompt_tokens;
+        totals.tokens_out += bucket.completion_tokens;
+        totals.cost_micro_usd += bucket.cost_micro_usd;
+
+        let day = per_day.entry(bucket.day).or_default();
+        day.0 += bucket.requests;
+        day.1 += bucket.prompt_tokens + bucket.completion_tokens;
+        day.2 += bucket.cost_micro_usd;
+
+        let model = per_model.entry(bucket.model).or_default();
+        model.0 += bucket.requests;
+        model.1 += bucket.prompt_tokens + bucket.completion_tokens;
+        model.2 += bucket.cost_micro_usd;
+    }
+
+    let days_rows: Vec<UsageDay> = per_day
+        .into_iter()
+        .map(|(day, (requests, tokens, cost_micro_usd))| UsageDay {
+            day,
+            requests,
+            tokens,
+            cost_micro_usd,
+        })
+        .collect();
+
+    let mut top_models: Vec<UsageModel> = per_model
+        .into_iter()
+        .map(|(model, (requests, tokens, cost_micro_usd))| UsageModel {
+            model,
+            requests,
+            tokens,
+            cost_micro_usd,
+        })
+        .collect();
+    top_models.sort_by(|a, b| {
+        b.requests
+            .cmp(&a.requests)
+            .then_with(|| b.tokens.cmp(&a.tokens))
+            .then_with(|| a.model.cmp(&b.model))
+    });
+    top_models.truncate(5);
 
     let errors: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM usage_logs WHERE key_id = ? \
@@ -145,31 +230,6 @@ async fn load_key_usage(
     .bind(id)
     .bind(&since)
     .fetch_one(&**state)
-    .await?;
-
-    let days_rows = sqlx::query_as::<_, UsageDay>(
-        "SELECT day, COALESCE(SUM(requests), 0) AS requests, \
-         COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens, \
-         COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd \
-         FROM usage_daily WHERE key_id = ? AND day >= date(datetime('now', '+7 hours'), ?) \
-         GROUP BY day ORDER BY day",
-    )
-    .bind(id)
-    .bind(&since)
-    .fetch_all(&**state)
-    .await?;
-
-    let top_models = sqlx::query_as::<_, UsageModel>(
-        "SELECT model, COALESCE(SUM(requests), 0) AS requests, \
-         COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens, \
-         COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd \
-         FROM usage_daily WHERE key_id = ? AND day >= date(datetime('now', '+7 hours'), ?) \
-         GROUP BY model ORDER BY SUM(requests) DESC, SUM(prompt_tokens + completion_tokens) DESC \
-         LIMIT 5",
-    )
-    .bind(id)
-    .bind(&since)
-    .fetch_all(&**state)
     .await?;
 
     let recent = sqlx::query_as::<_, UsageRecent>(
@@ -196,13 +256,7 @@ async fn load_key_usage(
             daily_quota: record.daily_quota,
             token_limit: record.token_limit,
         },
-        totals: UsageTotals {
-            requests,
-            tokens_in,
-            tokens_out,
-            cost_micro_usd,
-            errors,
-        },
+        totals: UsageTotals { errors, ..totals },
         days: days_rows,
         top_models,
         recent,
@@ -333,6 +387,133 @@ mod tests {
         assert_eq!(recent[0]["status_code"], 500);
         assert_eq!(recent[0]["model"], "model-b");
         assert_eq!(recent[1]["model"], "model-a");
+    }
+
+    async fn seeded_key(pool: &SharedState, name: &str) -> String {
+        let (_, hash) = engine::auth::create_api_key(
+            pool,
+            engine::auth::NewApiKey {
+                name,
+                class: "live",
+                daily_quota: None,
+                expires_at: None,
+                token_limit: None,
+                rpm: None,
+                concurrency: None,
+                providers: &[],
+                models: &[],
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query_scalar("SELECT id FROM api_keys WHERE key_hash = ?")
+            .bind(&hash)
+            .fetch_one(&**pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn key_usage_backfills_days_without_daily_rollup() {
+        let pool: SharedState = Arc::new(test_db("key-usage-backfill").await);
+        let id = seeded_key(&pool, "backfill-key").await;
+
+        sqlx::query(
+            "INSERT INTO usage_logs (id, timestamp, model_requested, provider_name, prompt_tokens, completion_tokens, status_code, latency_ms, key_id, cost_micro_usd) \
+             VALUES ('b-1', datetime('now', '+7 hours', '-2 days'), 'model-legacy', 'prov', 10, 5, 200, 30, ?, 100), \
+                    ('b-2', datetime('now', '+7 hours', '-1 day'), 'model-legacy', 'prov', 100, 50, 200, 40, ?, 700), \
+                    ('b-3', datetime('now', '+7 hours'), 'model-new', 'prov', 40, 30, 500, 90, ?, 300)",
+        )
+        .bind(&id)
+        .bind(&id)
+        .bind(&id)
+        .execute(&*pool)
+        .await
+        .unwrap();
+
+        let (status, body) = response_parts(key_usage(
+            State(pool.clone()),
+            Path(id.clone()),
+            query(Some(7)),
+        ))
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let data = &body["data"];
+        assert_eq!(data["totals"]["requests"], 3, "logs fill a missing rollup");
+        assert_eq!(data["totals"]["tokens_in"], 150);
+        assert_eq!(data["totals"]["tokens_out"], 85);
+        assert_eq!(data["totals"]["cost_micro_usd"], 1100);
+        assert_eq!(data["totals"]["errors"], 1);
+
+        let days = data["days"].as_array().unwrap();
+        assert_eq!(days.len(), 3, "one row per active day, oldest first");
+        assert_eq!(days[0]["requests"], 1);
+        assert_eq!(days[0]["tokens"], 15);
+        assert_eq!(days[1]["tokens"], 150);
+        assert_eq!(days[2]["tokens"], 70);
+
+        let models = data["top_models"].as_array().unwrap();
+        assert_eq!(models[0]["model"], "model-legacy");
+        assert_eq!(models[0]["requests"], 2);
+        assert_eq!(models[1]["model"], "model-new");
+
+        assert_eq!(data["recent"].as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn key_usage_merges_rollups_and_logs_without_double_counting() {
+        let pool: SharedState = Arc::new(test_db("key-usage-merge").await);
+        let id = seeded_key(&pool, "merge-key").await;
+
+        sqlx::query(
+            "INSERT INTO usage_daily (day, key_id, provider_name, model, requests, prompt_tokens, completion_tokens, cost_micro_usd) \
+             VALUES (date(datetime('now', '+7 hours'), '-1 day'), ?, 'prov', 'model-a', 3, 100, 50, 700)",
+        )
+        .bind(&id)
+        .execute(&*pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO usage_logs (id, timestamp, model_requested, provider_name, prompt_tokens, completion_tokens, status_code, latency_ms, key_id, cost_micro_usd) \
+             VALUES ('m-1', datetime('now', '+7 hours', '-1 day'), 'model-a', 'prov', 100, 50, 200, 40, ?, 700), \
+                    ('m-2', datetime('now', '+7 hours', '-2 days'), 'model-c', 'prov', 10, 5, 200, 30, ?, 100)",
+        )
+        .bind(&id)
+        .bind(&id)
+        .execute(&*pool)
+        .await
+        .unwrap();
+
+        let (status, body) = response_parts(key_usage(
+            State(pool.clone()),
+            Path(id.clone()),
+            query(Some(7)),
+        ))
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        let data = &body["data"];
+        assert_eq!(
+            data["totals"]["requests"], 4,
+            "the rolled-up day comes from usage_daily only"
+        );
+        assert_eq!(data["totals"]["tokens_in"], 110);
+        assert_eq!(data["totals"]["tokens_out"], 55);
+        assert_eq!(data["totals"]["cost_micro_usd"], 800);
+
+        let days = data["days"].as_array().unwrap();
+        assert_eq!(days.len(), 2);
+        assert_eq!(days[0]["requests"], 1, "day without a rollup is backfilled");
+        assert_eq!(days[1]["requests"], 3);
+
+        let models = data["top_models"].as_array().unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0]["model"], "model-a");
+        assert_eq!(models[0]["requests"], 3);
+        assert_eq!(models[1]["model"], "model-c");
+
+        assert_eq!(data["recent"].as_array().unwrap().len(), 2);
     }
 
     #[tokio::test]

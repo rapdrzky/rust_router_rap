@@ -90,10 +90,114 @@ mod unit {
                 i64::from(profile.db_mmap_mb) * 1024 * 1024,
                 "connection {i} must use the profile mmap window"
             );
+            let wal_limit: i64 = sqlx::query_scalar("PRAGMA journal_size_limit")
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(
+                wal_limit,
+                64 * 1024 * 1024,
+                "connection {i} must cap the WAL file at 64 MiB"
+            );
+            let auto_vacuum: i64 = sqlx::query_scalar("PRAGMA auto_vacuum")
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(
+                auto_vacuum, 2,
+                "connection {i} must use incremental auto-vacuum on a fresh database"
+            );
+            let trusted: i64 = sqlx::query_scalar("PRAGMA trusted_schema")
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(
+                trusted, 0,
+                "connection {i} must not trust schema-embedded functions"
+            );
+            let app_id: i64 = sqlx::query_scalar("PRAGMA application_id")
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(app_id, 0x5252_5054, "connection {i} lost the database id");
         }
         drop(held);
         let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
     }
+    #[tokio::test]
+    async fn begin_write_commits_and_rolls_back() {
+        let _guard = crate::ENV_LOCK.lock().await;
+        let (db_path, _raw) = temp_db("begin-write").await;
+        let pool = init_db(db_path.to_str().unwrap()).await.unwrap();
+        let mut tx = crate::db::begin_write(&pool).await.unwrap();
+        sqlx::query("INSERT INTO gateway_settings (key, value) VALUES ('tx_commit', 'v')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let committed: Option<String> =
+            sqlx::query_scalar("SELECT value FROM gateway_settings WHERE key = 'tx_commit'")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(committed.as_deref(), Some("v"));
+        let mut tx = crate::db::begin_write(&pool).await.unwrap();
+        sqlx::query("INSERT INTO gateway_settings (key, value) VALUES ('tx_rollback', 'v')")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        drop(tx);
+        let rolled_back: Option<String> =
+            sqlx::query_scalar("SELECT value FROM gateway_settings WHERE key = 'tx_rollback'")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(rolled_back, None);
+        drop(pool);
+        let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn adopts_a_database_written_before_the_application_id() {
+        let _guard = crate::ENV_LOCK.lock().await;
+        let (db_path, _raw) = temp_db("legacy-app").await;
+        let pool = init_db(db_path.to_str().unwrap()).await.unwrap();
+        sqlx::query("PRAGMA application_id = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        drop(pool);
+        let pool = init_db(db_path.to_str().unwrap()).await.unwrap();
+        let app_id: i64 = sqlx::query_scalar("PRAGMA application_id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(app_id, 0x5252_5054);
+        drop(pool);
+        let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn refuses_database_from_another_application() {
+        let _guard = crate::ENV_LOCK.lock().await;
+        let (db_path, raw) = temp_db("foreign-app").await;
+        sqlx::query("PRAGMA application_id = 12345")
+            .execute(&raw)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE foreign_data (x INTEGER)")
+            .execute(&raw)
+            .await
+            .unwrap();
+        drop(raw);
+        let err = init_db(db_path.to_str().unwrap()).await.unwrap_err();
+        assert!(
+            err.to_string().contains("not a Rap Router database"),
+            "unexpected error: {err}"
+        );
+        let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+    }
+
     #[tokio::test]
     async fn pragma_env_overrides_win_and_clamp() {
         let _guard = crate::ENV_LOCK.lock().await;
