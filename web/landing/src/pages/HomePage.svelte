@@ -1,92 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-
   type Lang = 'rust' | 'python';
 
   let lang = $state<Lang>('rust');
-  let card: HTMLDivElement | undefined = $state();
-  const snippets: Record<Lang, { label: string; code: string }> = {
-    rust: {
-      label: 'Rust',
-      code: `use async_openai::{
-    config::OpenAIConfig,
-    types::chat::{
-        ChatCompletionRequestUserMessage, CreateChatCompletionRequestArgs,
-    },
-    Client,
-};
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Client::with_config(
-        OpenAIConfig::new()
-            .with_api_base("https://router.rapzky.dev/v1")
-            .with_api_key("rr_your_api_key"),
-    );
-    let request = CreateChatCompletionRequestArgs::default()
-        .model("rapstrong-v1.0-flash")
-        .messages([ChatCompletionRequestUserMessage::from("Hi, Rap").into()])
-        .build()?;
-    let response = client.chat().create(request).await?;
-    println!("{}", response.choices[0].message.content.unwrap_or_default());
-
-    Ok(())
-}`,
-    },
-    python: {
-      label: 'Python',
-      code: `from openai import OpenAI
-
-client = OpenAI(
-    base_url="https://router.rapzky.dev/v1",
-    api_key="rr_your_api_key",
-)
-response = client.chat.completions.create(
-    model="rapstrong-v1.0-flash",
-    messages=[{"role": "user", "content": "Hi, Rap"}],
-)
-print(response.choices[0].message.content)`,
-    },
+  const snippets: Record<Lang, { label: string }> = {
+    rust: { label: 'Rust' },
+    python: { label: 'Python' },
   };
 
   function pick(next: Lang) {
     lang = next;
   }
-
-  onMount(() => {
-    const el = card;
-    if (!el) return;
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    let frame = 0;
-    let x = 0;
-    let y = 0;
-
-    const flush = () => {
-      frame = 0;
-      el.style.setProperty('--mx', `${x}px`);
-      el.style.setProperty('--my', `${y}px`);
-    };
-    const move = (event: PointerEvent) => {
-      const rect = el.getBoundingClientRect();
-      x = event.clientX - rect.left;
-      y = event.clientY - rect.top;
-      if (!frame) frame = requestAnimationFrame(flush);
-    };
-    const leave = () => {
-      el.style.setProperty('--mx', '-400px');
-      el.style.setProperty('--my', '-400px');
-    };
-
-    el.addEventListener('pointermove', move, { passive: true });
-    el.addEventListener('pointerleave', leave);
-    return () => {
-      cancelAnimationFrame(frame);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerleave', leave);
-    };
-  });
 </script>
 
 <section class="wrap hero">
@@ -109,7 +32,7 @@ print(response.choices[0].message.content)`,
       </div>
     </div>
   </div>
-  <div class="codecard" bind:this={card}>
+  <div class="codecard">
     <div class="codecard-head">
       <span class="code-dot" aria-hidden="true"></span>
       <div class="code-tabs" role="tablist" aria-label="Integration examples">
@@ -127,13 +50,11 @@ print(response.choices[0].message.content)`,
     </div>
 
     {#if lang === 'rust'}
-      <pre class="codeblock"><code><span class="tok-key">use</span> async_openai::&#123;
-    config::OpenAIConfig,
-    types::chat::&#123;
-        ChatCompletionRequestUserMessage, CreateChatCompletionRequestArgs,
-    &#125;,
-    Client,
-&#125;;
+      <div class="code-reveal">
+      <pre class="codeblock"><code><span class="tok-key">use</span> async_openai::&#123;config::OpenAIConfig, types::chat::&#123;
+    ChatCompletionRequestUserMessage <span class="tok-key">as</span> UserMsg,
+    CreateChatCompletionRequestArgs,
+&#125;, Client&#125;;
 
 #[tokio::main]
 <span class="tok-key">async fn</span> <span class="tok-fn">main</span>() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; &#123;
@@ -144,14 +65,16 @@ print(response.choices[0].message.content)`,
     );
     <span class="tok-key">let</span> request = CreateChatCompletionRequestArgs::<span class="tok-fn">default</span>()
         .<span class="tok-fn">model</span>(<span class="tok-str">"rapstrong-v1.0-flash"</span>)
-        .<span class="tok-fn">messages</span>([ChatCompletionRequestUserMessage::<span class="tok-fn">from</span>(<span class="tok-str">"Hi, Rap"</span>).<span class="tok-fn">into</span>()])
+        .<span class="tok-fn">messages</span>([UserMsg::<span class="tok-fn">from</span>(<span class="tok-str">"Hi, Rap"</span>).<span class="tok-fn">into</span>()])
         .<span class="tok-fn">build</span>()?;
-    <span class="tok-key">let</span> response = client.chat().<span class="tok-fn">create</span>(request).<span class="tok-fn">await</span>?;
-    <span class="tok-fn">println</span>!(&quot;&#123;&#125;&quot;, response.choices&#91;0&#93;.message.content.unwrap_or_default());
-
+    <span class="tok-key">let</span> response = client.chat().<span class="tok-fn">create</span>(request).<span class="tok-key">await</span>?;
+    <span class="tok-key">let</span> reply = response.choices&#91;0&#93;.message.content.<span class="tok-fn">unwrap_or_default</span>();
+    <span class="tok-fn">println</span>!(<span class="tok-str">"&#123;reply&#125;"</span>);
     <span class="tok-fn">Ok</span>(())
 &#125;</code></pre>
+      </div>
     {:else if lang === 'python'}
+      <div class="code-reveal">
       <pre class="codeblock"><code><span class="tok-key">from</span> openai <span class="tok-key">import</span> OpenAI
 
 client = OpenAI(
@@ -163,6 +86,7 @@ response = client.chat.completions.<span class="tok-fn">create</span>(
     messages=[&#123;<span class="tok-str">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-str">"content"</span>: <span class="tok-str">"Hi, Rap"</span>&#125;],
 )
 <span class="tok-fn">print</span>(response.choices&#91;0&#93;.message.content)</code></pre>
+      </div>
     {/if}
 
     <div class="codefoot">

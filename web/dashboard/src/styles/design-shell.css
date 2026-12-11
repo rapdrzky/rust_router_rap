@@ -499,8 +499,13 @@
 main.board {
   min-width: 0; background: transparent;
   padding: var(--space-6) var(--gutter-board) var(--space-16);
-  scrollbar-gutter: stable;
+  /* The shell owns the viewport: only this row scrolls, and it does not draw
+     a bar — same language as the public pages. */
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+  overscroll-behavior: contain;
 }
+main.board::-webkit-scrollbar { width: 0; height: 0; }
 main.board > #board { width: min(100%, var(--board-max)); margin-inline: auto; }
 main.board-fill { padding: var(--space-6) var(--gutter-board) var(--space-6); display: flex; flex-direction: column; }
 main.board-fill > #board { flex: 1; min-height: 0; display: flex; flex-direction: column; }

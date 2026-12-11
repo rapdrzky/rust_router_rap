@@ -32,26 +32,9 @@
   };
 
   type NavJob = { next: PageId; href?: string; push: boolean };
-  type NavDir = 'forward' | 'back';
   let navBusy = false;
   let navQueued: NavJob | null = null;
   let activeTransition: { skipTransition: () => void } | null = null;
-
-  // Nav order defines swipe direction: moving to a page further right slides
-  // in from the right, moving left slides in the reverse.
-  const PAGE_ORDER: Partial<Record<RoutePage, number>> = {
-    home: 0,
-    bansos: 1,
-    status: 2,
-    logs: 3,
-  };
-
-  function directionFor(from: RoutePage, to: RoutePage): NavDir | null {
-    const before = PAGE_ORDER[from];
-    const after = PAGE_ORDER[to];
-    if (before === undefined || after === undefined || before === after) return null;
-    return after > before ? 'forward' : 'back';
-  }
 
   const reduceMotion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,9 +48,6 @@
   }
 
   async function commitPage(job: NavJob) {
-    // Set after the old snapshot is taken: the new page mounts without replaying
-    // its entrance animation, so its first frame is fully legible.
-    document.documentElement.classList.add('spa-nav');
     if (job.push && job.href) {
       history.pushState({ page: job.next }, '', job.href);
     }
@@ -76,25 +56,19 @@
     await tick();
   }
 
-  async function animateSwap(commit: () => Promise<void>, dir: NavDir | null) {
+  async function animateSwap(commit: () => Promise<void>) {
     if (reduceMotion()) {
       await commit();
       return;
     }
     if (supportsViewTransition()) {
       activeTransition?.skipTransition();
-      const root = document.documentElement;
-      if (dir) root.dataset.navDir = dir;
-      else delete root.dataset.navDir;
       const transition = (document as ViewTransitionDocument).startViewTransition!(
         commit,
       );
       activeTransition = transition;
       await transition.finished.catch(() => {});
-      if (activeTransition === transition) {
-        activeTransition = null;
-        delete root.dataset.navDir;
-      }
+      if (activeTransition === transition) activeTransition = null;
       return;
     }
     const main = document.getElementById('main');
@@ -103,27 +77,24 @@
       return;
     }
     // Fallback for browsers without View Transitions: one page at a time, so
-    // text never double-exposes. Both directions slide the current page off
-    // sideways, then reveal the next one, matching the view-transition turn.
-    const back = dir === 'back';
-    const exitTo = dir ? (back ? 'translateX(100%)' : 'translateX(-100%)') : 'translateY(-3px)';
+    // text never double-exposes. The old page fades out, then the new one
+    // rises, matching the single view-transition direction.
     const out = main.animate(
       [
         { opacity: 1, transform: 'none' },
-        { opacity: 0, transform: exitTo },
+        { opacity: 0, transform: 'none' },
       ],
-      { duration: 110, easing: 'ease-in', fill: 'forwards' },
+      { duration: 120, easing: 'ease-in', fill: 'forwards' },
     );
     await out.finished.catch(() => {});
     await commit();
     out.cancel();
-    if (dir) return;
     const enter = main.animate(
       [
         { opacity: 0, transform: 'translateY(8px)' },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: 240, easing: 'cubic-bezier(0.22,0.61,0.36,1)', fill: 'forwards' },
+      { duration: 200, easing: 'cubic-bezier(0.22,0.61,0.36,1)', fill: 'forwards' },
     );
     await enter.finished.catch(() => {});
     enter.cancel();
@@ -135,9 +106,8 @@
       return;
     }
     navBusy = true;
-    const dir = directionFor(page, job.next);
     try {
-      await animateSwap(() => commitPage(job), dir);
+      await animateSwap(() => commitPage(job));
     } catch {
       // The page was swapped by a newer navigation.
     } finally {

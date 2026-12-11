@@ -21,8 +21,12 @@ pub fn mark_started() {
     LazyLock::force(&STARTED);
 }
 
-/// The longest range the status page offers; shorter cards are slices of it.
-const UPTIME_HISTORY_DAYS: i64 = 180;
+/// The longest range the status page offers; shorter ranges are slices of it.
+const UPTIME_HISTORY_DAYS: i64 = 90;
+/// Hourly detail covers the 7-day range; the 24-hour view slices it.
+const UPTIME_HISTORY_HOURS: i64 = 168;
+/// Enough recent gaps to fill the incident list without inflating the payload.
+const UPTIME_INCIDENT_LIMIT: usize = 10;
 
 const PUBLIC_MAX_PER_MINUTE: usize = 120;
 const MAX_LOG_LIMIT: u64 = 100;
@@ -79,8 +83,9 @@ fn internal(context: &str, e: impl std::fmt::Display) -> Response {
 }
 
 /// Public status is the server's own uptime: when this process started, how
-/// long it has been up, and one row per WIB day for the last 30 days. Request
-/// throughput lives on the logs page, not here.
+/// long it has been up, hourly and daily buckets since the first recorded run,
+/// and the downtime gaps behind them. Request throughput lives on the logs
+/// page, not here.
 pub async fn status(
     State(state): State<providers::proxy::AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -106,7 +111,31 @@ pub async fn status(
         Err(e) => return internal("public status runs", e),
     };
     let spans = store::uptime::collapse(&runs, &now, UPTIME_HISTORY_DAYS);
-    let days = store::uptime::day_buckets(&spans, &now, UPTIME_HISTORY_DAYS);
+    // History starts at the first recorded run: days and hours before it are
+    // left out instead of being shipped as a wall of unknown buckets.
+    let history_start = runs
+        .first()
+        .and_then(|run| run.started_at.get(..10))
+        .map(str::to_string);
+    let first_hour = runs
+        .first()
+        .and_then(|run| run.started_at.get(..13))
+        .map(str::to_string);
+    let days: Vec<_> = store::uptime::day_buckets(&spans, &now, UPTIME_HISTORY_DAYS)
+        .into_iter()
+        .filter(|day| match history_start.as_deref() {
+            Some(start) => day.day.as_str() >= start,
+            None => false,
+        })
+        .collect();
+    let hours: Vec<_> = store::uptime::hour_buckets(&spans, &now, UPTIME_HISTORY_HOURS)
+        .into_iter()
+        .filter(|hour| match first_hour.as_deref() {
+            Some(start) => hour.hour.as_str() >= start,
+            None => false,
+        })
+        .collect();
+    let incidents = store::uptime::downtime_incidents(&spans, UPTIME_INCIDENT_LIMIT);
     let started_at = runs
         .iter()
         .find(|run| run.stopped_at.is_none())
@@ -130,7 +159,10 @@ pub async fn status(
             "server_latency_ms": request_started.elapsed().as_secs_f64() * 1000.0,
             "providers_configured": providers_configured,
             "resources": resources,
+            "history_start": history_start,
             "days": days,
+            "hours": hours,
+            "incidents": incidents,
         }
     }))
 }

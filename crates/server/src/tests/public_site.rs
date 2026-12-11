@@ -58,17 +58,54 @@ async fn status_reports_server_uptime_and_run_history() {
         "request metrics moved to the logs page"
     );
     let days = body["data"]["days"].as_array().unwrap();
-    assert_eq!(days.len(), 180, "history covers 180 WIB days");
+    assert_eq!(
+        days.len(),
+        4,
+        "history starts on the day of the first run, not 90 days back"
+    );
+    assert_eq!(
+        body["data"]["history_start"], days[0]["day"],
+        "the page labels the strip with the first recorded day"
+    );
     let oldest = &days[0];
     assert_eq!(
-        oldest["unknown_secs"], 86_400,
-        "days before the first run are unknown, not down"
+        oldest["up_secs"],
+        12 * 3_600,
+        "the first run counts from the moment it started"
     );
-    let three_days_ago = &days[days.len() - 4];
-    assert_eq!(three_days_ago["up_secs"], 12 * 3_600);
-    assert_eq!(three_days_ago["down_secs"], 12 * 3_600);
+    assert_eq!(oldest["down_secs"], 12 * 3_600);
     let today = &days[days.len() - 1];
-    assert_eq!(today["up_secs"], 3_600, "the live run counts up to now");
+    let today_up = today["up_secs"].as_i64().unwrap();
+    assert!(
+        today_up > 0 && today_up <= 3_600,
+        "the live run counts up to now, capped by the elapsed part of today"
+    );
+
+    let hours = body["data"]["hours"].as_array().unwrap();
+    assert_eq!(
+        hours[0]["hour"],
+        format!("{} 00:00", days[0]["day"].as_str().unwrap()),
+        "hourly detail starts at the first run"
+    );
+    assert_eq!(
+        hours.last().unwrap()["unknown_secs"],
+        0,
+        "hours after the first run are never unknown"
+    );
+    assert!(hours.last().unwrap()["up_secs"].as_i64().unwrap() > 0);
+
+    let incidents = body["data"]["incidents"].as_array().unwrap();
+    assert_eq!(
+        incidents.len(),
+        1,
+        "the gap between the two runs is downtime"
+    );
+    assert_eq!(
+        incidents[0]["from"],
+        format!("{} 12:00:00", days[0]["day"].as_str().unwrap())
+    );
+    assert!(incidents[0]["secs"].as_i64().unwrap() > 0);
+    assert_eq!(incidents[0]["to"], body["data"]["started_at"]);
 }
 
 #[tokio::test]

@@ -16,14 +16,17 @@
 @import "./styles/design-prompt.css";
 @import "./styles/design-footer.css";
 
-html { background: var(--surface-1); }
+html { background: var(--surface-1); height: 100%; overflow: hidden; }
 body {
   min-width: 320px;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--surface-1);
   color: var(--text);
   letter-spacing: -0.005em;
 }
 body > .flex-1 { position: relative; isolation: isolate; background: var(--surface-1); }
+#app { min-height: 0; }
 body.bg-surface-1 { background: var(--surface-1); }
 
 /* Canvas texture: one 64px grid, a faint checkerboard, one noise layer and

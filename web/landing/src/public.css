@@ -21,6 +21,11 @@
   --radius-pill: 999px;
   --control-h: 40px;
   --control-px: 18px;
+  /* Motion scale: hover 120ms, page swap 200ms, larger state changes 320ms. */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   /* One vertical rhythm for every content page: status, bansos, logs and
      key check all start their h1 at the same offset. vh lets the padding
      tighten on short viewports without any per-page special casing. */
@@ -111,10 +116,16 @@ body.site:is([data-page="status"], [data-page="logs"], [data-page="bansos"], [da
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Scrolling stays, the bar does not: the same chrome as home and logs. */
+  scrollbar-width: none;
   /* The scroll row ends above the footer, but phone browser chrome and the
      home indicator eat into that last strip. Reserve a footer-sized gap plus
      the safe area so the final card always clears both. */
   padding-bottom: calc(var(--footer-clear) + env(safe-area-inset-bottom, 0px));
+}
+body.site:is([data-page="status"], [data-page="logs"], [data-page="bansos"], [data-page="keycheck"]) #app > main::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 /* The page's own bottom pad already clears the footer on those rows; trim it
    so the scroll end does not stack two full gaps. */
@@ -292,7 +303,7 @@ p { text-wrap: pretty; }
 .links { display: flex; align-items: center; gap: 26px; margin-inline: auto; }
 .links a {
   position: relative; font-size: 14px; color: var(--muted);
-  padding: 6px 0; transition: color 0.15s ease;
+  padding: 6px 0; transition: color var(--dur-1) ease;
 }
 .links a:hover { color: var(--fg); }
 .links a.on { color: var(--fg); font-weight: 500; }
@@ -300,7 +311,7 @@ p { text-wrap: pretty; }
   content: ''; position: absolute; left: 0; right: 0; bottom: -4px;
   height: 2px; background: var(--accent); border-radius: 2px;
   opacity: 0; transform: scaleX(0.4);
-  transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity var(--dur-1) ease, transform var(--dur-2) var(--ease);
 }
 .links a.on::after { opacity: 1; transform: none; }
 
@@ -313,7 +324,7 @@ p { text-wrap: pretty; }
   min-height: 40px; padding: 0 18px;
   border-radius: var(--radius-sm); border: 1px solid transparent;
   font-size: 14px; font-weight: 600; letter-spacing: -0.005em;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease, color var(--dur-1) ease;
   white-space: nowrap;
 }
 .btn-solid {
@@ -348,14 +359,14 @@ p { text-wrap: pretty; }
 .mnav { display: none; position: relative; }
 .mnav > summary {
   list-style: none; display: grid; place-items: center;
-  width: 42px; height: 42px; border: 1px solid var(--line-strong);
+  width: 44px; height: 44px; border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); cursor: pointer;
 }
 .mnav > summary::-webkit-details-marker { display: none; }
 .burger { width: 16px; height: 2px; background: var(--fg); position: relative; border-radius: 2px; }
 .burger::before, .burger::after {
   content: ''; position: absolute; left: 0; width: 16px; height: 2px;
-  background: var(--fg); border-radius: 2px; transition: transform 0.15s ease;
+  background: var(--fg); border-radius: 2px; transition: transform var(--dur-1) ease;
 }
 .burger::before { top: -5px; }
 .burger::after { top: 5px; }
@@ -369,7 +380,7 @@ p { text-wrap: pretty; }
   background: var(--panel); border: 1px solid var(--line-strong);
   border-radius: var(--radius); padding: 10px;
   box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
-  animation: mnavIn 0.16s ease both;
+  animation: mnavIn var(--dur-1) ease both;
   transform-origin: top right;
 }
 @keyframes mnavIn {
@@ -383,7 +394,7 @@ p { text-wrap: pretty; }
 .mnav nav > a {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   min-height: 44px; padding: 0 12px; border-radius: 8px;
-  font-size: 14px; color: var(--muted); transition: background 0.15s ease, color 0.15s ease;
+  font-size: 14px; color: var(--muted); transition: background var(--dur-1) ease, color var(--dur-1) ease;
 }
 .mnav nav > a:hover { background: rgb(245 235 230 / 0.05); color: var(--fg); }
 .mnav nav > a.on {
@@ -404,23 +415,11 @@ p { text-wrap: pretty; }
   flex: 1; display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr);
   align-items: center; gap: clamp(24px, 4vw, 56px);
   padding: clamp(8px, 2vh, 24px) 0;
-  /* The bloom's blur and the card shadows are decoration; keep them from
-     adding scrollable overflow to the fixed main row. */
+  /* The card shadow is decoration; keep it from adding scrollable overflow
+     to the fixed main row. */
   contain: paint;
 }
 .hero > * { position: relative; z-index: 1; }
-/* A single slow bloom behind the code card gives the dark canvas depth. */
-.hero::before {
-  content: '';
-  position: absolute; z-index: 0; top: 50%; right: -6%;
-  width: min(720px, 68vw); aspect-ratio: 1.25;
-  transform: translateY(-50%);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(224 36 46 / 0.16), rgb(224 36 46 / 0.05) 48%, transparent 74%);
-  filter: blur(8px);
-  pointer-events: none;
-  animation: hero-breathe 16s ease-in-out infinite;
-}
 .hero-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
 .hero .codecard { width: 100%; margin: 0; }
 .page {
@@ -436,7 +435,6 @@ p { text-wrap: pretty; }
   background: radial-gradient(closest-side, rgb(224 36 46 / 0.12), rgb(224 36 46 / 0.035) 52%, transparent 74%);
   filter: blur(14px);
   pointer-events: none;
-  animation: page-bloom 18s ease-in-out infinite;
 }
 
 .badge {
@@ -463,12 +461,10 @@ body[data-page="home"] .hero-title > span {
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 18px 36px rgb(0 0 0 / 0.35));
-  animation: title-in 0.95s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 body[data-page="home"] .hero-title > span:nth-child(2) {
   background-image: linear-gradient(180deg, #ff7a80 0%, #f24950 46%, #f03b45 100%);
   filter: drop-shadow(0 16px 42px rgb(224 36 46 / 0.22));
-  animation-delay: 0.1s;
 }
 @media (forced-colors: active) {
   body[data-page="home"] .hero-title > span,
@@ -486,11 +482,9 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .hero-lede {
   max-width: 38ch; color: var(--muted);
   font-size: 15px; line-height: 1.65;
-  animation: hero-rise 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) 0.26s both;
 }
 .hero-cta {
   display: flex; flex-direction: column; align-items: flex-start; gap: 15px; width: 100%;
-  animation: hero-rise 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) 0.34s both;
 }
 .hero-actions { display: flex; justify-content: flex-start; gap: 10px; flex-wrap: wrap; width: 100%; }
 .hero-actions .btn {
@@ -498,7 +492,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   padding: 0 var(--control-px);
   font-size: 13.5px;
   border-radius: var(--radius-pill);
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .hero-actions .btn:hover { transform: translateY(-1px); }
 .hero-actions .btn:active { transform: translateY(0) scale(0.99); }
@@ -536,7 +530,6 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 14px 30px rgb(0 0 0 / 0.32));
-  animation: title-in 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.06s both;
 }
 .page-title .accent {
   background-image: linear-gradient(180deg, #ff7a80 0%, #f24950 46%, #f03b45 100%);
@@ -546,38 +539,21 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 }
 .lede { margin: 18px auto 0; max-width: 64ch; color: var(--muted); font-size: 16.5px; }
 .page .lede { margin-inline: 0; }
-.page .badge { animation: hero-rise 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-.page .lede { animation: hero-rise 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) 0.14s both; }
-.page > .grid-2,
-.page > .metrics,
-.page > .toolbar,
-.page > .table-card,
-.page > .inspector,
-.page > .alert {
-  animation: hero-rise 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) 0.24s both;
-}
-.page > .grid-2 { animation-delay: 0.28s; }
-.page > .table-card { animation-delay: 0.3s; }
-.page > .inspector { animation-delay: 0.28s; }
 
 /* ---------------- integration card ---------------- */
 .codecard {
   position: relative;
   width: min(760px, 100%); margin: 44px auto 0; text-align: left;
-  /* Panel fill plus two border-box layers: a static lit hairline and a crimson
-     highlight that tracks the pointer. */
+  /* Panel fill plus one static lit hairline. */
   border: 1px solid transparent;
   border-radius: var(--radius);
   background:
     linear-gradient(180deg, #171012 0%, #140e10 55%, #120c0e 100%) padding-box,
-    radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), rgb(255 94 102 / 0.85), transparent 70%) border-box,
     linear-gradient(165deg, rgb(245 235 230 / 0.16), rgb(224 36 46 / 0.3) 26%, rgb(224 36 46 / 0.06) 58%, rgb(245 235 230 / 0.06)) border-box;
   box-shadow:
     0 34px 90px -24px rgb(0 0 0 / 0.9),
-    0 0 100px -30px rgb(224 36 46 / 0.45),
     inset 0 1px 0 rgb(255 255 255 / 0.05);
   overflow: hidden;
-  animation: card-in 1s cubic-bezier(0.22, 0.61, 0.36, 1) 0.18s both;
 }
 .codecard-head {
   display: flex; align-items: center; gap: 10px;
@@ -597,7 +573,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .code-tab {
   padding: 3px 10px; border: 0; border-radius: 999px; background: transparent;
   color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease;
 }
 .code-tab:hover { color: var(--fg); }
 .code-tab.on { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07); }
@@ -611,6 +587,31 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   mask-image: linear-gradient(90deg, #000 calc(100% - var(--code-fade)), transparent 100%);
 }
 .codeblock code { font: inherit; color: inherit; }
+/* One-shot top-down reveal when the card mounts or the tab changes: the
+   sample reads as live code and the eye lands on it. Text stays in the DOM,
+   so selection, copy, and screen readers get the whole snippet; the global
+   reduced-motion reset collapses the animation to one frame. */
+.code-reveal {
+  position: relative;
+  overflow: hidden;
+  animation: code-reveal 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.code-reveal::after {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: code-scan 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  pointer-events: none;
+}
+@keyframes code-reveal {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes code-scan {
+  from { top: 0; opacity: 0; }
+  10% { opacity: 0.9; }
+  to { top: calc(100% - 1px); opacity: 0; }
+}
 /* A mask marks the right edge while the code block still has columns to
    reveal. The scroll-driven animation reads the block's own inline scroll
    progress, so the fade is full at the start and gone at the last column;
@@ -642,7 +643,13 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
     }
   }
 }
-.hero .codeblock { font-size: 12px; line-height: 1.5; }
+.hero .codeblock {
+  font-size: 13px; line-height: 1.5;
+  /* The Rust sample is 21 lines; hold that height on the shorter Python
+     tab. Content-box, so the padding cannot eat into the line count. */
+  box-sizing: content-box;
+  min-height: calc(21 * 1.5em);
+}
 .tok-key { font-weight: 700; color: var(--fg); }
 .tok-fn { font-weight: 700; color: var(--fg); }
 .tok-str { color: var(--muted); }
@@ -739,21 +746,67 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .sub-name { flex: 1; min-width: 0; }
 .sub-state { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
-/* Uptime strip: one thin column per day, states drawn from the same green,
-   crimson and muted values used elsewhere on the page. The 180-day card is
-   the widest, so its columns shrink instead of overflowing the card. */
-.uptime-days { display: flex; gap: 2px; height: 10px; }
-.uptime-days[data-span="180"] { gap: 1px; }
-@media (max-width: 480px) {
-  .uptime-days[data-span="180"] { gap: 0; }
+/* Uptime panel: one bar per WIB hour or day, drawn like UptimeRobot's status
+   bars. The slot takes an equal share of the card width and the painted bar
+   keeps a fixed share of that slot, so gaps scale evenly from 24 hours to 90
+   days. Down bars fade with the loss they represent. */
+.uptime-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.uptime-head .card-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.uptime-pct {
+  margin-left: 8px; font-family: var(--mono); font-size: 13px; font-weight: 500;
+  letter-spacing: 0; color: rgb(34 160 86);
 }
+.uptime-latency { font-family: var(--mono); font-size: 11.5px; }
+.uptime-ranges {
+  display: inline-flex; gap: 2px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 999px;
+}
+.uptime-range {
+  border: 0; padding: 4px 10px; border-radius: 999px;
+  background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.uptime-range:hover { color: var(--fg); }
+.uptime-range[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); }
+
+.uptime-days { display: flex; justify-content: center; height: 40px; }
 .uptime-day {
-  display: block; flex: 1 1 0; min-width: 0; height: 100%;
-  border-radius: 2px; background: rgb(245 235 230 / 0.14);
+  display: block; flex: 1 1 0; min-width: 0; max-width: 48px; height: 100%;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: rgb(245 235 230 / 0.2);
 }
-.uptime-day[data-state="up"] { background: rgb(34 160 86 / 0.7); }
-.uptime-day[data-state="down"] { background: rgb(224 36 46 / 0.85); }
-.uptime-day[data-state="unknown"] { background: rgb(245 235 230 / 0.2); }
+.uptime-day::before {
+  content: ""; display: block; width: 72%; height: 100%; margin: 0 auto;
+  border-radius: 3px; background: var(--bar-color, currentColor);
+  transition: filter 0.15s ease;
+}
+.uptime-day:hover::before,
+.uptime-day:focus-visible::before { filter: brightness(1.2); }
+.uptime-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.uptime-day[data-state="up"] { color: rgb(34 160 86 / 0.75); }
+.uptime-day[data-state="down"] { color: rgb(224 36 46 / 0.9); }
+.uptime-day[data-state="unknown"] { color: rgb(245 235 230 / 0.2); }
+@media (max-width: 640px) {
+  .uptime-day::before { width: 80%; }
+}
+.uptime-detail {
+  margin-top: 10px; min-height: 17px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--muted);
+}
+.uptime-empty, .uptime-incidents-empty { font-size: 13px; color: var(--muted); }
+.uptime-note { margin-top: 12px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.uptime-note a { color: var(--fg); text-underline-offset: 2px; }
+.uptime-incidents-title {
+  margin-top: 18px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted);
+}
+.uptime-incidents { margin-top: 6px; list-style: none; }
+.uptime-incidents li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px;
+}
+.uptime-incidents li:first-child { border-top: 0; }
+.uptime-incident-secs { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.uptime-incidents-empty { margin-top: 8px; }
 .uptime-legend {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px;
   margin-top: 10px; list-style: none;
@@ -761,8 +814,9 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 }
 .uptime-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .uptime-legend .uptime-day {
-  flex: none; width: 10px; height: 10px; border-radius: 3px;
+  flex: none; width: 10px; height: 10px; max-width: none; cursor: default;
 }
+.uptime-legend .uptime-day::before { width: 100%; border-radius: 3px; }
 
 /* Gateway checks: same row rhythm as the uptime subsystems, with the state
    word set in mono so latency values line up. */
@@ -788,7 +842,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); color: var(--fg); font-size: 13.5px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .search input::placeholder { color: rgb(245 235 230 / 0.48); }
 .field { display: flex; flex-direction: column; gap: 5px; }
@@ -799,7 +853,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); color: var(--fg); font-size: 13.5px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .field select option { background: var(--panel); color: var(--fg); }
 
@@ -813,7 +867,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .chip {
   min-height: 36px; padding: 0 14px; border-radius: 7px;
   font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .chip:hover { color: var(--fg); background: rgb(245 235 230 / 0.05); }
 .chip.is-on {
@@ -843,7 +897,7 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   height: 42px; border: 1px solid var(--line-strong); border-radius: 10px;
   background: linear-gradient(180deg, #171012, #140e10);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  transition: border-color 0.15s ease;
+  transition: border-color var(--dur-1) ease;
 }
 .period:hover { border-color: rgb(224 36 46 / 0.45); }
 .period select {
@@ -916,7 +970,7 @@ td.time { color: var(--muted); }
    wash that cools from accent to neutral, and an edge that stays lit for the
    whole new-row window so the eye catches the new line immediately. */
 tbody tr:hover { background: rgb(245 235 230 / 0.03); }
-tbody tr.is-new { animation: new-row-in 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+tbody tr.is-new { animation: new-row-in var(--dur-3) var(--ease) both; }
 tbody tr.is-new td { animation: new-row-wash 4s ease-out both; }
 tbody tr.is-new td:first-child { position: relative; }
 tbody tr.is-new td:first-child::before {
@@ -1002,19 +1056,46 @@ tbody tr.is-new td:first-child::before {
 /* ---------------- auth and inspector ---------------- */
 /* Login is a short, single-card page: give it the same frame as home so the
    footer pins to the viewport instead of dropping below the fold. */
-body[data-page="login"] #app,
-body[data-page="keycheck"] #app {
+body.site[data-page="login"] #app,
+body.site[data-page="keycheck"] #app {
   height: 100dvh;
   min-height: 0;
   display: grid;
   grid-template-rows: auto 1fr auto;
+  overflow: hidden;
 }
-body[data-page="login"] #app > main,
-body[data-page="keycheck"] #app > main { min-height: 0; display: grid; }
-body[data-page="login"] .auth-wrap {
-  min-height: 0;
-  height: 100%;
-  padding: clamp(24px, 5vh, 56px) 0;
+body.site[data-page="login"] #app > main,
+body.site[data-page="keycheck"] #app > main { min-height: 0; display: grid; }
+body.site[data-page="login"] #app > main {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+body.site[data-page="login"] #app > main::-webkit-scrollbar { width: 0; height: 0; }
+body.site[data-page="login"] .auth-wrap {
+  min-height: 100%;
+  height: auto;
+  padding: clamp(20px, 5vh, 56px) 0;
+}
+
+/* Short viewports: a tighter card keeps the sign-in page on one screen. */
+@media (max-height: 660px) {
+  body.site[data-page="login"] .auth-wrap { padding: 10px 0; }
+  body.site[data-page="login"] .authcard { padding: 20px 24px 18px; }
+  body.site[data-page="login"] .auth-emblem { margin-bottom: 8px; }
+  body.site[data-page="login"] .auth-emblem .mark { width: 40px; height: 40px; }
+  body.site[data-page="login"] .auth-title { margin-top: 10px; font-size: 23px; }
+  body.site[data-page="login"] .auth-form { gap: 10px; margin-top: 16px; }
+  body.site[data-page="login"] .auth-sub { margin-top: 8px; }
+}
+
+@media (max-height: 500px) {
+  body.site[data-page="login"] .authcard { padding: 14px 18px 12px; }
+  body.site[data-page="login"] .auth-title { font-size: 21px; }
+  body.site[data-page="login"] .auth-emblem { margin-bottom: 6px; }
+  body.site[data-page="login"] .auth-emblem .mark { width: 34px; height: 34px; }
+  body.site[data-page="login"] .auth-form { gap: 8px; margin-top: 12px; }
 }
 /* Key check: top-align the single card page so its h1 starts at the same
    offset as status, bansos and logs instead of floating mid-viewport. */
@@ -1034,7 +1115,6 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   background: radial-gradient(closest-side, rgb(224 36 46 / 0.16), rgb(224 36 46 / 0.04) 52%, transparent 74%);
   filter: blur(18px);
   pointer-events: none;
-  animation: page-bloom 18s ease-in-out infinite;
 }
 .authcard {
   position: relative;
@@ -1050,7 +1130,6 @@ body[data-page="keycheck"] #app > main { align-items: start; }
     inset 0 1px 0 rgb(255 255 255 / 0.05);
   padding: 34px 32px 30px;
   text-align: center;
-  animation: card-in 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.08s both;
 }
 .auth-emblem { display: grid; place-items: center; margin-bottom: 16px; }
 .auth-emblem .mark { width: 52px; height: 52px; filter: drop-shadow(0 10px 22px rgb(224 36 46 / 0.22)); }
@@ -1076,7 +1155,7 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
   display: grid; place-items: center; width: 34px; height: 34px;
   border-radius: 8px; color: var(--muted); cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color var(--dur-1) ease, background var(--dur-1) ease;
 }
 .pw-toggle:hover { color: var(--fg); background: rgb(245 235 230 / 0.06); }
 .form-err {
@@ -1094,7 +1173,7 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   padding: 2px 4px; font-size: 12.5px; font-weight: 500;
   color: var(--fg); text-decoration: none; background: none; border: 0; cursor: pointer;
   border-bottom: 1px solid rgb(224 36 46 / 0.55);
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color var(--dur-1) ease, border-color var(--dur-1) ease;
 }
 .auth-alt:hover { color: var(--fg); }
 
@@ -1132,7 +1211,7 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm); color: var(--fg); font-size: 13.5px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
 .field input::placeholder, .inspector-field input::placeholder { color: rgb(245 235 230 / 0.45); }
 
@@ -1153,31 +1232,9 @@ body[data-page="keycheck"] #app > main { align-items: start; }
 .skeleton-line { display: block; height: 12px; border-radius: 6px; background: rgb(245 235 230 / 0.09); width: 100%; }
 .skeleton-line.short { width: 42%; }
 
-@keyframes title-in {
-  from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(0.16em); }
-  to { opacity: 1; clip-path: inset(0 0 0 0); transform: none; }
-}
-@keyframes hero-rise {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes card-in {
-  from { opacity: 0; transform: translateY(18px) scale(0.985); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes hero-breathe {
-  0%, 100% { opacity: 0.55; transform: translateY(-50%) scale(0.94); }
-  50% { opacity: 1; transform: translateY(-50%) scale(1.06); }
-}
-@keyframes page-bloom {
-  0%, 100% { opacity: 0.55; transform: scale(0.95); }
-  50% { opacity: 1; transform: scale(1.05); }
-}
-
 /* ---------------- responsive ---------------- */
 @media (max-width: 1200px) {
   .hero { grid-template-columns: 1fr; text-align: center; padding: 40px 0 56px; }
-  .hero::before { top: 58%; right: 50%; margin-right: -34vw; width: 68vw; }
   .hero-copy { align-items: center; }
   .hero-title { text-align: center; }
   .hero-lede { text-align: center; margin-inline: auto; }
@@ -1222,7 +1279,7 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   .inspector-field > .inline-row { flex-direction: column; }
   .inspector-field .btn { width: 100%; }
   .codecard { margin-top: 28px; }
-  .hero .codeblock { font-size: 11px; line-height: 1.55; padding: 14px 16px 14px 18px; }
+  .hero .codeblock { font-size: 12px; line-height: 1.5; padding: 14px 16px 14px 18px; }
 }
 
 @media (max-width: 420px) {
@@ -1248,21 +1305,10 @@ body[data-page="keycheck"] #app > main { align-items: start; }
   }
 }
 
-/* A client-side page swap should show its content immediately; entrance
-   animations only belong to the initial document load. */
-html.spa-nav .page-title,
-html.spa-nav .page > *,
-html.spa-nav .page .badge,
-html.spa-nav .page .lede,
-html.spa-nav .hero-title > span,
-html.spa-nav .hero-cta,
-html.spa-nav .codecard,
-html.spa-nav .authcard { animation: none; }
-
 /* ---------------- page transitions ---------------- */
-/* The new page snapshot slides up over the old one; both snapshots are opaque,
-   so there is no crossfade ghosting or blank gap between text-heavy pages.
-   The nav and footer are named separately so they stay fixed. */
+/* One direction for every swap: the new page snapshot rises 8px over the old
+   one. Both snapshots are opaque, so text never double-exposes, and the nav
+   and footer are named separately so they stay fixed. */
 @media (prefers-reduced-motion: no-preference) {
   .nav { view-transition-name: site-nav; }
   .footer { view-transition-name: site-footer; }
@@ -1270,45 +1316,17 @@ html.spa-nav .authcard { animation: none; }
   ::view-transition-new(site-nav),
   ::view-transition-old(site-footer),
   ::view-transition-new(site-footer) { animation: none; }
+  /* The nav is translucent, so the old snapshot's active underline would show
+     through the new one; paint only the new state. */
+  ::view-transition-old(site-nav) { opacity: 0; }
   ::view-transition-old(root) { animation: none; }
   ::view-transition-new(root) {
-    animation: page-rise 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-  /* Both directions are the same page turn, mirrored. The old snapshot slides
-     aside while the incoming page is revealed by a clip edge that tracks it,
-     so the motion reads equally heavy whether the nav moves right or left. */
-  html[data-nav-dir="forward"]::view-transition-old(root) {
-    animation: page-out-left 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-  html[data-nav-dir="forward"]::view-transition-new(root) {
-    animation: page-reveal-right 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-  html[data-nav-dir="back"]::view-transition-old(root) {
-    animation: page-out-right 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-  }
-  html[data-nav-dir="back"]::view-transition-new(root) {
-    animation: page-reveal-left 0.34s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: page-rise var(--dur-2) var(--ease) both;
   }
 }
 @keyframes page-rise {
-  from { transform: translateY(28px); }
+  from { transform: translateY(8px); }
   to { transform: translateY(0); }
-}
-@keyframes page-out-left {
-  from { transform: translateX(0); }
-  to { transform: translateX(-100%); }
-}
-@keyframes page-out-right {
-  from { transform: translateX(0); }
-  to { transform: translateX(100%); }
-}
-@keyframes page-reveal-right {
-  from { clip-path: inset(0 0 0 100%); }
-  to { clip-path: inset(0 0 0 0); }
-}
-@keyframes page-reveal-left {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
 }
 
 /* Short viewports: keep the whole home page inside one screen. */
@@ -1347,7 +1365,7 @@ html.spa-nav .authcard { animation: none; }
   .hero .codecard { margin-top: 0; }
   .hero .codecard-head { padding: 7px 12px; }
   .hero .code-note { display: none; }
-  .hero .codeblock { padding: 8px 12px; font-size: 9.5px; line-height: 1.2; }
+  .hero .codeblock { padding: 8px 12px; font-size: 12px; line-height: 1.5; }
   .hero .codefoot { padding: 6px 12px; font-size: 11px; }
 }
 
@@ -1355,7 +1373,7 @@ html.spa-nav .authcard { animation: none; }
    card so the hero still holds one screen. */
 @media (min-width: 641px) and (max-width: 1200px) and (max-height: 760px) {
   .hero { padding: 4px 0; gap: 10px; }
-  .hero .codeblock { padding: 6px 10px; line-height: 1.1; }
+  .hero .codeblock { padding: 6px 10px; }
   .hero .codefoot { display: none; }
 }
 
@@ -1367,21 +1385,19 @@ html.spa-nav .authcard { animation: none; }
   .hero .codecard { margin-top: 0; }
   .hero .codecard-head { padding: 8px 12px; }
   .hero .code-note { display: none; }
-  .hero .codeblock { padding: 8px 10px; font-size: 10px; line-height: 1.25; }
+  .hero .codeblock { padding: 8px 10px; }
   .hero .codefoot { padding: 7px 12px; font-size: 11px; }
 }
 
 /* Short phones (around 360×740): trim the code card's last row and line
    height so the hero still fits without panning. */
 @media (max-width: 640px) and (max-height: 760px) {
-  .hero .codeblock { font-size: 9px; line-height: 1.15; }
   .hero .codefoot { display: none; }
 }
 
 @media (max-width: 640px) and (max-height: 700px) {
   .hero { padding: 6px 0; gap: 8px; }
   .hero-copy { gap: 10px; }
-  .hero .codeblock { line-height: 1.1; }
 }
 
 

@@ -39,6 +39,24 @@ pub struct UptimeDay {
     pub unknown_secs: i64,
 }
 
+/// One WIB clock hour of uptime, in seconds. The current hour holds only the
+/// part that has already elapsed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UptimeHour {
+    pub hour: String,
+    pub up_secs: i64,
+    pub down_secs: i64,
+    pub unknown_secs: i64,
+}
+
+/// One contiguous downtime gap between runs, ready to be listed on the page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UptimeIncident {
+    pub from: String,
+    pub to: String,
+    pub secs: i64,
+}
+
 /// Opens a new run and closes whatever was left open. The timestamps are
 /// wall-clock because they have to survive restarts; `Instant` cannot.
 pub async fn begin_run(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
@@ -138,6 +156,24 @@ pub fn collapse(runs: &[UptimeRun], now_wib: &str, days: i64) -> Vec<UptimeSampl
     out
 }
 
+/// Sums each span's overlap with `[start, end)` into up/down/unknown seconds.
+fn bucket_totals(spans: &[UptimeSample], start: i64, end: i64) -> (i64, i64, i64) {
+    let (mut up, mut down, mut unknown) = (0, 0, 0);
+    for span in spans {
+        let from = epoch(&span.from).max(start);
+        let to = epoch(&span.to).min(end);
+        if to <= from {
+            continue;
+        }
+        match span.state {
+            "up" => up += to - from,
+            "down" => down += to - from,
+            _ => unknown += to - from,
+        }
+    }
+    (up, down, unknown)
+}
+
 /// Splits the collapsed spans into the last `days` WIB calendar days. Today
 /// contributes only the part that has already elapsed.
 pub fn day_buckets(spans: &[UptimeSample], now_wib: &str, days: i64) -> Vec<UptimeDay> {
@@ -147,19 +183,7 @@ pub fn day_buckets(spans: &[UptimeSample], now_wib: &str, days: i64) -> Vec<Upti
     for i in 0..days {
         let day_start = today_start - (days - 1 - i) * 86_400;
         let day_end = (day_start + 86_400).min(now);
-        let (mut up, mut down, mut unknown) = (0, 0, 0);
-        for span in spans {
-            let from = epoch(&span.from).max(day_start);
-            let to = epoch(&span.to).min(day_end);
-            if to <= from {
-                continue;
-            }
-            match span.state {
-                "up" => up += to - from,
-                "down" => down += to - from,
-                _ => unknown += to - from,
-            }
-        }
+        let (up, down, unknown) = bucket_totals(spans, day_start, day_end);
         out.push(UptimeDay {
             day: fmt(day_start).get(..10).unwrap_or_default().to_string(),
             up_secs: up,
@@ -167,6 +191,45 @@ pub fn day_buckets(spans: &[UptimeSample], now_wib: &str, days: i64) -> Vec<Upti
             unknown_secs: unknown,
         });
     }
+    out
+}
+
+/// Splits the collapsed spans into the last `hours` WIB clock hours. The
+/// current hour contributes only the part that has already elapsed.
+pub fn hour_buckets(spans: &[UptimeSample], now_wib: &str, hours: i64) -> Vec<UptimeHour> {
+    let now = epoch(now_wib);
+    let current_hour = now - now.rem_euclid(3_600);
+    let mut out = Vec::with_capacity(hours.max(0) as usize);
+    for i in 0..hours {
+        let hour_start = current_hour - (hours - 1 - i) * 3_600;
+        let hour_end = (hour_start + 3_600).min(now);
+        let (up, down, unknown) = bucket_totals(spans, hour_start, hour_end);
+        out.push(UptimeHour {
+            hour: format!("{}:00", fmt(hour_start).get(..13).unwrap_or_default()),
+            up_secs: up,
+            down_secs: down,
+            unknown_secs: unknown,
+        });
+    }
+    out
+}
+
+/// Downtime spans as incidents, newest first, capped at `limit`.
+pub fn downtime_incidents(spans: &[UptimeSample], limit: usize) -> Vec<UptimeIncident> {
+    let mut out: Vec<UptimeIncident> = spans
+        .iter()
+        .filter(|span| span.state == "down")
+        .filter_map(|span| {
+            let secs = epoch(&span.to) - epoch(&span.from);
+            (secs > 0).then(|| UptimeIncident {
+                from: span.from.clone(),
+                to: span.to.clone(),
+                secs,
+            })
+        })
+        .collect();
+    out.reverse();
+    out.truncate(limit);
     out
 }
 
@@ -289,6 +352,68 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn hour_buckets_split_spans_at_the_hour_and_leave_unknown_before_the_first_run() {
+        let runs = vec![run("2026-12-10 03:30:00", Some("2026-12-10 05:15:00"))];
+        let spans = collapse(&runs, "2026-12-10 06:20:00", 1);
+        let hours = hour_buckets(&spans, "2026-12-10 06:20:00", 4);
+        assert_eq!(
+            hours,
+            vec![
+                UptimeHour {
+                    hour: "2026-12-10 03:00".into(),
+                    up_secs: 1_800,
+                    down_secs: 0,
+                    unknown_secs: 1_800,
+                },
+                UptimeHour {
+                    hour: "2026-12-10 04:00".into(),
+                    up_secs: 3_600,
+                    down_secs: 0,
+                    unknown_secs: 0,
+                },
+                UptimeHour {
+                    hour: "2026-12-10 05:00".into(),
+                    up_secs: 900,
+                    down_secs: 2_700,
+                    unknown_secs: 0,
+                },
+                UptimeHour {
+                    hour: "2026-12-10 06:00".into(),
+                    up_secs: 0,
+                    down_secs: 1_200,
+                    unknown_secs: 0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn downtime_incidents_list_the_newest_gaps_first() {
+        let runs = vec![
+            run("2026-12-09 10:00:00", Some("2026-12-09 10:10:00")),
+            run("2026-12-09 10:20:00", Some("2026-12-09 10:40:00")),
+        ];
+        let spans = collapse(&runs, "2026-12-09 11:00:00", 1);
+        let incidents = downtime_incidents(&spans, 5);
+        assert_eq!(
+            incidents,
+            vec![
+                UptimeIncident {
+                    from: "2026-12-09 10:40:00".into(),
+                    to: "2026-12-09 11:00:00".into(),
+                    secs: 1_200,
+                },
+                UptimeIncident {
+                    from: "2026-12-09 10:10:00".into(),
+                    to: "2026-12-09 10:20:00".into(),
+                    secs: 600,
+                },
+            ]
+        );
+        assert_eq!(downtime_incidents(&spans, 1).len(), 1);
     }
 
     #[tokio::test]

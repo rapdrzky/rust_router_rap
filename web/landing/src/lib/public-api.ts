@@ -7,6 +7,19 @@ export interface UptimeDay {
   unknown_secs: number;
 }
 
+export interface UptimeHour {
+  hour: string;
+  up_secs: number;
+  down_secs: number;
+  unknown_secs: number;
+}
+
+export interface UptimeIncident {
+  from: string;
+  to: string;
+  secs: number;
+}
+
 export interface ServerResources {
   cpu_percent: number;
   mem_used_bytes: number;
@@ -23,7 +36,11 @@ export interface PublicStatus {
   server_latency_ms: number;
   providers_configured: number;
   resources: ServerResources | null;
+  /** First day with recorded run history, `YYYY-MM-DD`; null when there is none. */
+  history_start: string | null;
   days: UptimeDay[];
+  hours: UptimeHour[];
+  incidents: UptimeIncident[];
 }
 
 export interface PublicLogAttempt {

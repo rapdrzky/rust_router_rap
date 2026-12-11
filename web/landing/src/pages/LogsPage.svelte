@@ -21,6 +21,14 @@
   const DEFAULT_STATUS = 'all';
   const DEFAULT_PERIOD = '24h';
 
+  /** Model cell shows the leaf name only: 'sonami/mis/zai-glm-5-3-flash' -> 'zai-glm-5-3-flash'. */
+  function modelLeaf(model: string | null | undefined): string {
+    const m = (model || '').trim();
+    if (!m) return '-';
+    const slash = m.lastIndexOf('/');
+    return slash >= 0 ? m.slice(slash + 1) || m : m;
+  }
+
   let rows = $state<PublicLog[]>([]);
   let total = $state(0);
   let loading = $state(true);
@@ -50,13 +58,15 @@
 
   /** Resize the page to the box; a change reloads once with the new limit. */
   function refit() {
+    // While a request is in flight the table shows the loading placeholder,
+    // whose height differs from a data row: measuring it would pick the wrong
+    // page size and abort the request that is already on its way.
+    if (loading) return;
     const next = rowsThatFit();
     if (next === pageSize) return;
     pageSize = next;
-    if (page > 0) {
-      page = 0;
-      syncUrl();
-    }
+    // A deep link or a paged view keeps its position; only the page size
+    // changes, so the fetched offset moves with it.
     load();
   }
 
@@ -95,6 +105,7 @@
     controller?.abort();
     controller = new AbortController();
     const id = ++sequence;
+    let settled = false;
     loading = true;
     try {
       const result = await fetchLogs(
@@ -122,13 +133,15 @@
       // The box is fixed, so re-measure how many of these rows it holds and
       // reload once if the estimate was off (first paint, viewport resize).
       await tick();
-      if (id === sequence) refit();
+      settled = id === sequence;
     } catch (e) {
       if (id !== sequence || (e as Error).name === 'AbortError') return;
       error = 'Unable to load request logs.';
     } finally {
       if (id === sequence) loading = false;
     }
+    // Measure once the rows are painted and `loading` is back to false.
+    if (settled) refit();
   }
 
   /** Restore filters from the query string, ignoring unknown values. */
@@ -325,10 +338,10 @@
               </td>
             </tr>
           {:else}
-            {#each rows as row (row.timestamp)}
+            {#each rows as row}
               <tr class:is-new={newIds.has(row.timestamp)}>
                 <td class="mono time" data-label="Timestamp">{fmtDate(row.timestamp)}, {fmtClock(row.timestamp)}</td>
-                <td data-label="Model">{row.model || '-'}</td>
+                <td data-label="Model">{modelLeaf(row.model)}</td>
                 <td data-label="Status">
                   <span class="status-cell" class:ok={row.status_code < 400} class:warn={row.status_code >= 400 && row.status_code < 500} class:err={row.status_code >= 500}>
                     <span class="dot" aria-hidden="true"></span>{row.status_code}
