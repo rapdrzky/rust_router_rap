@@ -3,7 +3,6 @@ use axum::middleware;
 use axum::routing::get;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::layer::SubscriberExt;
@@ -303,9 +302,6 @@ async fn async_main(config: std::sync::Arc<config::Config>) -> i32 {
     let mut app: Router<()> = Router::new()
         .merge(gateway.with_state(app_state.clone()))
         .merge(ops);
-    let static_service = tower::ServiceBuilder::new()
-        .layer(middleware::from_fn(http::static_cache_mw))
-        .service(ServeDir::new(paths::static_dir()));
     let cache = middleware::from_fn(http::no_cache_mw);
     let mut dash_pages = Router::new();
     for slug in http::DASHBOARD_SLUGS {
@@ -337,7 +333,6 @@ async fn async_main(config: std::sync::Arc<config::Config>) -> i32 {
             .route("/api/public/bansos", get(api::public_site::bansos))
             .with_state(app_state.clone()),
     );
-    app = app.fallback_service(static_service);
     if is_dashboard_bind(addr.ip()) {
         app = app.merge(Router::new().nest("/api", dashboard));
         if !addr.ip().is_loopback() {
@@ -355,6 +350,10 @@ async fn async_main(config: std::sync::Arc<config::Config>) -> i32 {
             addr
         );
     }
+    // Every unmatched request ends here: static files are served as-is, a miss
+    // becomes a 404 page or the API JSON envelope. Set last so a later merge
+    // cannot replace it.
+    app = app.fallback(http::serve_static_or_404);
     let startup = store::notifications::NewNotification::new(
         "system",
         store::notifications::SEV_INFO,
@@ -475,7 +474,9 @@ async fn health_check() -> i32 {
     } else {
         host.as_str()
     };
-    let url = format!("http://{}:{}/health", client_host, port);
+    // `/ready` reports an unavailable database or missing routing configuration
+    // as a non-2xx status; `/health` only proves the process can answer.
+    let url = format!("http://{}:{}/ready", client_host, port);
     match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(3))
         .build()
@@ -483,7 +484,20 @@ async fn health_check() -> i32 {
         Ok(client) => match client.get(&url).send().await {
             Ok(resp) if resp.status().is_success() => 0,
             Ok(resp) => {
-                eprintln!("health-check: {url} returned {}", resp.status());
+                let status = resp.status();
+                let snippet = match resp.bytes().await {
+                    Ok(body) if !body.is_empty() => {
+                        let head = &body[..body.len().min(300)];
+                        Some(String::from_utf8_lossy(head).trim().to_string())
+                    }
+                    _ => None,
+                };
+                match snippet {
+                    Some(body) if !body.is_empty() => {
+                        eprintln!("health-check: {url} returned {status}: {body}")
+                    }
+                    _ => eprintln!("health-check: {url} returned {status}"),
+                }
                 1
             }
             Err(e) => {

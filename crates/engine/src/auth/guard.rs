@@ -45,7 +45,8 @@ pub async fn dashboard_csrf_guard(
         method,
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
-    if state_changing && !same_origin_request(req.headers()) {
+    let header_credential = token_from_header(&req).is_some();
+    if state_changing && !state_change_origin_allowed(req.headers(), header_credential) {
         return (
             StatusCode::FORBIDDEN,
             crate::errors::body(
@@ -367,8 +368,24 @@ fn same_origin_request(headers: &axum::http::HeaderMap) -> bool {
         Some(site) => {
             !(site.eq_ignore_ascii_case("cross-site") || site.eq_ignore_ascii_case("same-site"))
         }
-        None => true,
+        // Browsers always send `Origin` or `Sec-Fetch-Site` on state-changing
+        // requests. A request carrying neither came from a non-browser client
+        // or a header-stripping proxy, so it cannot be assumed same-origin.
+        None => false,
     }
+}
+
+/// Origin policy for state-changing dashboard requests. Absent `Origin` and
+/// `Sec-Fetch-Site` headers are tolerated only when the caller proved itself
+/// with the explicit `x-rap-token` header instead of a cookie: a stolen
+/// `rap_dash` cookie replayed by a non-browser client must not mutate state.
+fn state_change_origin_allowed(headers: &axum::http::HeaderMap, header_credential: bool) -> bool {
+    if same_origin_request(headers) {
+        return true;
+    }
+    header_credential
+        && !headers.contains_key(axum::http::header::ORIGIN)
+        && !headers.contains_key("sec-fetch-site")
 }
 
 /// Host header allowed to use the credential-less loopback dashboard. Pinning
@@ -399,9 +416,51 @@ fn local_host_allowed(host_header: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::request_api_key;
+    use super::{request_api_key, same_origin_request, state_change_origin_allowed};
     use axum::body::Body;
     use axum::extract::Request;
+    fn headers(pairs: &[(&str, &str)]) -> axum::http::HeaderMap {
+        let mut map = axum::http::HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                value.parse().unwrap(),
+            );
+        }
+        map
+    }
+    #[test]
+    fn same_origin_state_change_passes_with_matching_origin() {
+        let map = headers(&[
+            ("origin", "http://raprouter.test"),
+            ("host", "raprouter.test"),
+            ("cookie", "rap_dash=session"),
+        ]);
+        assert!(same_origin_request(&map));
+        assert!(state_change_origin_allowed(&map, false));
+    }
+    #[test]
+    fn cookie_without_origin_signal_cannot_mutate() {
+        let map = headers(&[("host", "raprouter.test"), ("cookie", "rap_dash=stolen")]);
+        assert!(!same_origin_request(&map));
+        assert!(!state_change_origin_allowed(&map, false));
+    }
+    #[test]
+    fn explicit_header_credential_without_origin_signal_can_mutate() {
+        let map = headers(&[("host", "raprouter.test"), ("x-rap-token", "tok")]);
+        assert!(!same_origin_request(&map));
+        assert!(state_change_origin_allowed(&map, true));
+    }
+    #[test]
+    fn cross_site_fetch_metadata_blocks_even_header_credentials() {
+        let map = headers(&[
+            ("host", "raprouter.test"),
+            ("x-rap-token", "tok"),
+            ("sec-fetch-site", "cross-site"),
+        ]);
+        assert!(!same_origin_request(&map));
+        assert!(!state_change_origin_allowed(&map, true));
+    }
     fn request(headers: &[(&str, &str)]) -> Request {
         let mut builder = Request::builder();
         for (name, value) in headers {

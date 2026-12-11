@@ -63,7 +63,7 @@
     </nav>
     <div class="actions">
       <a class="btn btn-outline" class:on={active === 'keycheck'} href="/checkapikey" aria-current={active === 'keycheck' ? 'page' : undefined}>Check API Key</a>
-      <a class="btn btn-solid" href="/login">Login</a>
+      <a class="btn btn-solid" href="/signin">Sign In</a>
       <details class="mnav" bind:this={menuEl} bind:open={menuOpen}>
         <summary aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen}>
           <span class="burger" aria-hidden="true"></span>
@@ -79,10 +79,10 @@
               {#if active === link.id}<span class="mnav-dot" aria-hidden="true"></span>{/if}
             </a>
           {/each}
-          <p class="mnav-label">Akses</p>
+          <p class="mnav-label">Access</p>
           <div class="mnav-actions">
             <a class="btn btn-outline" class:on={active === 'keycheck'} href="/checkapikey">Check API Key</a>
-            <a class="btn btn-solid" href="/login">Login</a>
+            <a class="btn btn-solid" href="/signin">Sign In</a>
           </div>
         </nav>
       </details>

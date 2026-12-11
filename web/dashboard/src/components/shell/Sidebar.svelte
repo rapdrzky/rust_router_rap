@@ -6,61 +6,81 @@
 
   let asideEl = $state<HTMLElement | null>(null);
 
-  const ITEMS: { tab: string; label: string; icon: string }[] = [
+  // Three labelled groups over the same eleven destinations: the tab ids the
+  // router switches on never change, only how the rail reads.
+  const GROUPS: { key: string; label: string; items: { tab: string; label: string; icon: string }[] }[] = [
     {
-      tab: 'home',
-      label: 'Overview',
-      icon: '<rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" />',
+      key: 'operate',
+      label: 'Operate',
+      items: [
+        {
+          tab: 'home',
+          label: 'Overview',
+          icon: '<rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" />',
+        },
+        {
+          tab: 'providers',
+          label: 'Providers',
+          icon: '<rect x="2" y="3" width="20" height="7" rx="2" /><rect x="2" y="14" width="20" height="7" rx="2" /><path d="M6 6.5h.01M6 17.5h.01" />',
+        },
+        {
+          tab: 'fetching',
+          label: 'Models',
+          icon: '<path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />',
+        },
+        {
+          tab: 'proxies',
+          label: 'Proxies',
+          icon: '<circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" />',
+        },
+      ],
     },
     {
-      tab: 'providers',
-      label: 'Providers',
-      icon: '<rect x="2" y="3" width="20" height="7" rx="2" /><rect x="2" y="14" width="20" height="7" rx="2" /><path d="M6 6.5h.01M6 17.5h.01" />',
+      key: 'serve',
+      label: 'Serve',
+      items: [
+        {
+          tab: 'apikeys',
+          label: 'API Keys',
+          icon: '<rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
+        },
+        {
+          tab: 'prices',
+          label: 'Prices',
+          icon: '<circle cx="12" cy="12" r="9" /><path d="M12 7v10" /><path d="M15 9.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.3 0-2.4-.5-3-1.5" />',
+        },
+        {
+          tab: 'playground',
+          label: 'Playground',
+          icon: '<path d="M10 2v7.3" /><path d="M14 9.3V2" /><path d="M8.5 2h7" /><path d="M14 9.3a6.5 6.5 0 1 1-4 0" /><path d="M5.52 16h12.96" />',
+        },
+      ],
     },
     {
-      tab: 'fetching',
-      label: 'Fetching',
-      icon: '<path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />',
-    },
-    {
-      tab: 'proxies',
-      label: 'Proxies',
-      icon: '<circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" />',
-    },
-    {
-      tab: 'prices',
-      label: 'Prices',
-      icon: '<circle cx="12" cy="12" r="9" /><path d="M12 7v10" /><path d="M15 9.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.3 0-2.4-.5-3-1.5" />',
-    },
-    {
-      tab: 'apikeys',
-      label: 'API Keys',
-      icon: '<rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
-    },
-    {
-      tab: 'playground',
-      label: 'Playground',
-      icon: '<path d="M10 2v7.3" /><path d="M14 9.3V2" /><path d="M8.5 2h7" /><path d="M14 9.3a6.5 6.5 0 1 1-4 0" /><path d="M5.52 16h12.96" />',
-    },
-    {
-      tab: 'prompt',
-      label: 'Prompt',
-      icon: '<path d="M4 7V5a2 2 0 0 1 2-2h4" /><path d="M14 3h4a2 2 0 0 1 2 2v2" /><path d="M4 17v2a2 2 0 0 0 2 2h4" /><path d="M14 21h4a2 2 0 0 0 2-2v-2" /><path d="M12 8v8" /><path d="m8 12 4 4 4-4" />',
-    },
-    {
-      tab: 'footer',
-      label: 'Footer',
-      icon: '<path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h10" />',
-    },
-    {
-      tab: 'audit',
-      label: 'Audit',
-      icon: '<path d="M5 3h14v18H5z" /><path d="M8 8h8M8 12h8M8 16h5" />',
-    },
-    {
-      tab: 'settings',
-      label: 'Settings',
-      icon: '<circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />',
+      key: 'configure',
+      label: 'Configure',
+      items: [
+        {
+          tab: 'prompt',
+          label: 'Prompt',
+          icon: '<path d="M4 7V5a2 2 0 0 1 2-2h4" /><path d="M14 3h4a2 2 0 0 1 2 2v2" /><path d="M4 17v2a2 2 0 0 0 2 2h4" /><path d="M14 21h4a2 2 0 0 0 2-2v-2" /><path d="M12 8v8" /><path d="m8 12 4 4 4-4" />',
+        },
+        {
+          tab: 'footer',
+          label: 'Footer',
+          icon: '<path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h10" />',
+        },
+        {
+          tab: 'audit',
+          label: 'Audit',
+          icon: '<path d="M5 3h14v18H5z" /><path d="M8 8h8M8 12h8M8 16h5" />',
+        },
+        {
+          tab: 'settings',
+          label: 'Settings',
+          icon: '<circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />',
+        },
+      ],
     },
   ];
 
@@ -75,7 +95,7 @@
       .then((r) => {
         // 403 means the session is already gone; anything else is a real failure.
         if (!r.ok && r.status !== 403) throw new Error('logout ' + r.status);
-        location.replace('/login');
+        location.replace('/signin');
       })
       .catch(() => showToast('Still signed in. Try again.', 'error'));
   }
@@ -100,6 +120,22 @@
     });
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  // Below 768px the rail is a modal sheet: while it is closed its controls
+  // stay off-screen, so they must also leave the tab order.
+  let sheet = $state(false);
+  $effect(() => {
+    const mq = window.matchMedia('(max-width: 768px)');
+    const sync = () => {
+      sheet = mq.matches;
+      // A sheet that is open while the window grows past the breakpoint stops
+      // being a modal: its dialog role and focus trap must go with it.
+      if (!sheet) dash.bandOpen = false;
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  });
 </script>
 
 <div class="rail-backdrop" class:rail-backdrop-on={dash.bandOpen} aria-hidden="true" onclick={() => (dash.bandOpen = false)}></div>
@@ -113,6 +149,8 @@
   role={dash.bandOpen ? 'dialog' : undefined}
   aria-modal={dash.bandOpen ? 'true' : undefined}
   aria-label="Main navigation"
+  aria-hidden={sheet && !dash.bandOpen}
+  inert={sheet && !dash.bandOpen}
 >
   <div class="rail-head">
     <span class="rail-brand">
@@ -139,24 +177,29 @@
   </button>
 
   <nav class="rail-nav no-scrollbar" aria-label="Main navigation">
-    {#each ITEMS as item (item.tab)}
-      <button
-        type="button"
-        class="rail-item"
-        class:is-on={dash.tab === item.tab}
-        onclick={() => switchTab(item.tab)}
-        aria-current={dash.tab === item.tab ? 'page' : undefined}
-        aria-label={item.label}
-        title={item.label}
-      >
-        <span class="rail-ico" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{@html item.icon}</svg>
-        </span>
-        <span class="rail-label">{item.label}</span>
-        {#if item.tab === 'home' && statsState.activeUsers.length}
-          <span class="rail-count" aria-hidden="true">{statsState.activeUsers.length}</span>
-        {/if}
-      </button>
+    {#each GROUPS as group (group.key)}
+      <div class="rail-group" role="group" aria-labelledby={`rail-group-${group.key}`}>
+        <span class="rail-group-label" id={`rail-group-${group.key}`}>{group.label}</span>
+        {#each group.items as item (item.tab)}
+          <button
+            type="button"
+            class="rail-item"
+            class:is-on={dash.tab === item.tab}
+            onclick={() => switchTab(item.tab)}
+            aria-current={dash.tab === item.tab ? 'page' : undefined}
+            aria-label={item.label}
+            title={item.label}
+          >
+            <span class="rail-ico" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{@html item.icon}</svg>
+            </span>
+            <span class="rail-label">{item.label}</span>
+            {#if item.tab === 'home' && statsState.activeUsers.length}
+              <span class="rail-count" aria-hidden="true">{statsState.activeUsers.length}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
     {/each}
   </nav>
 

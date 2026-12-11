@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { dash, statsState } from '../../lib/dash.svelte.ts';
+  import { dash } from '../../lib/dash.svelte.ts';
   import { openPalette } from '../../lib/palette.svelte.ts';
   import { notifyState, toggleNotifications } from '../../lib/notifications.svelte.ts';
 
@@ -17,8 +17,6 @@
     audit: 'Audit',
   };
 
-  const statusTone = $derived(statsState.statsError ? 'danger' : statsState.sseOpen ? 'ok' : 'idle');
-  const statusLabel = $derived(statsState.statsError ? 'Disconnected' : statsState.sseOpen ? 'Live' : 'Connecting');
   const tabLabel = $derived(TAB_LABELS[dash.tab] || 'Dashboard');
 
   // Below 768px the same control opens the sheet instead of collapsing the rail.
@@ -60,12 +58,6 @@
     <span class="appbar-kicker">Console</span>
     <span class="appbar-title" title={tabLabel}>{tabLabel}</span>
   </div>
-
-  <span
-    class="ui-status appbar-status ui-status-{statusTone}"
-    role="status"
-    aria-label={`Stats status: ${statusLabel}`}
-  >{statusLabel}</span>
 
   <span class="appbar-spacer"></span>
 

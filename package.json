@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "npm run build --workspace web/dashboard && npm run build --workspace web/landing",
-    "typecheck": "npm run typecheck --workspace web/dashboard && npm run typecheck --workspace web/landing"
+    "typecheck": "npm run typecheck --workspace web/dashboard && npm run typecheck --workspace web/landing",
+    "test:e2e": "bash e2e/run.sh"
   }
 }

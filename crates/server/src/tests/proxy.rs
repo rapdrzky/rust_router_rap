@@ -2876,6 +2876,82 @@ async fn stream_usage_row_carries_first_byte_ttft() {
 }
 
 #[tokio::test]
+async fn stream_ttft_counts_the_wait_for_the_upstream_headers() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((mut sock, _)) = listener.accept().await else {
+            return;
+        };
+        let mut buf = [0u8; 8192];
+        let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+        // A real provider spends its time before the response headers and then
+        // sends the body at once; the first byte lands right behind them.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let _ = sock
+            .write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n",
+            )
+            .await;
+        let ev = "data: {\"id\":\"x\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"prompt_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n";
+        let _ = sock
+            .write_all(format!("{:x}\r\n{}\r\n", ev.len(), ev).as_bytes())
+            .await;
+        let _ = sock.write_all(b"0\r\n\r\n").await;
+        let _ = sock.flush().await;
+    });
+    let pool: SharedState = Arc::new(test_db("ttftheaders").await);
+    seed_provider_row(&pool, 1, "ttftheaders", "openai", "k").await;
+    sqlx::query("UPDATE providers SET base_url = ? WHERE id = 1")
+        .bind(format!("http://127.0.0.1:{port}"))
+        .execute(&*pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO provider_models (provider_id, model_id) VALUES (1, 'basic')")
+        .execute(&*pool)
+        .await
+        .unwrap();
+    let engine = Arc::new(RoutingEngine::new(pool.clone()));
+    engine.refresh_cache().await.unwrap();
+    let state = app_state(&pool, engine);
+    let mut payload = chat_payload("ttftheaders/basic");
+    payload.stream = true;
+    let resp = handle_chat(state, None, None, payload).await;
+    assert_eq!(resp.status(), 200);
+    use futures_util::StreamExt;
+    let mut data = resp.into_body().into_data_stream();
+    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(5), data.next())
+        .await
+        .expect("chunk should arrive")
+    {
+        if chunk.is_err() {
+            break;
+        }
+    }
+    let mut rows: Vec<(Option<i64>,)> = Vec::new();
+    for _ in 0..40 {
+        store::db::usage_flush(&pool).await;
+        rows = sqlx::query_as("SELECT ttft_ms FROM usage_logs WHERE provider_name = 'ttftheaders'")
+            .fetch_all(&*pool)
+            .await
+            .unwrap();
+        if !rows.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let ttft = rows
+        .first()
+        .and_then(|(t,)| *t)
+        .expect("a streaming row must record a ttft sample");
+    assert!(
+        ttft >= 120,
+        "ttft must include the wait for the upstream headers, got {ttft} ms"
+    );
+}
+
+#[tokio::test]
 async fn usage_only_stream_chunk_is_hidden_but_still_accounted() {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
@@ -3341,4 +3417,109 @@ async fn usage_without_a_price_card_costs_zero() {
             .unwrap();
     assert_eq!(cost, 0);
     assert_eq!(tag, None);
+}
+
+#[tokio::test]
+async fn fallback_chain_reaches_the_usage_row_and_public_logs() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+                let body = "{\"error\":{\"message\":\"upstream exploded\"}}";
+                let resp = format!(
+                    "HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.flush().await;
+            });
+        }
+    });
+    let pool: SharedState = Arc::new(test_db("fallback-attempts").await);
+    seed_provider_row(&pool, 1, "primary", "openai", "k").await;
+    // Highest weight wins the first slot deterministically for a fresh cursor.
+    sqlx::query("UPDATE providers SET priority_weight = 2, base_url = ? WHERE id = 1")
+        .bind(format!("http://127.0.0.1:{port}"))
+        .execute(&*pool)
+        .await
+        .unwrap();
+    seed_provider_row(&pool, 2, "backup", "mock", "k").await;
+    for id in [1, 2] {
+        sqlx::query(
+            "INSERT INTO provider_models (provider_id, model_id, is_valid, enabled) \
+             VALUES (?, 'fallback', 1, 1)",
+        )
+        .bind(id)
+        .execute(&*pool)
+        .await
+        .unwrap();
+    }
+    let engine = Arc::new(RoutingEngine::new(pool.clone()));
+    engine.refresh_cache().await.unwrap();
+    let state = app_state(&pool, engine);
+    let resp = handle_chat(state.clone(), None, None, chat_payload("fallback")).await;
+    assert_eq!(
+        resp.status(),
+        200,
+        "the second provider must serve the call"
+    );
+    store::db::usage_flush(&pool).await;
+
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT attempts FROM usage_logs WHERE provider_name = 'backup'")
+            .fetch_one(&*pool)
+            .await
+            .unwrap();
+    let stored = stored.expect("a fallback request must persist its attempt chain");
+    let chain: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    let chain = chain.as_array().expect("attempts is a JSON array");
+    assert_eq!(chain.len(), 2, "one entry per attempted provider");
+    assert_eq!(chain[0]["provider"], "primary");
+    assert_eq!(chain[0]["outcome"], "retryable");
+    assert_eq!(chain[0]["status"], 500);
+    assert_eq!(chain[1]["provider"], "backup");
+    assert_eq!(chain[1]["outcome"], "ok");
+    assert_eq!(chain[1]["status"], 200);
+
+    let response = crate::transport::api::public_site::logs(
+        axum::extract::State(state),
+        axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 40000))),
+        axum::extract::Query(crate::transport::api::public_site::LogsQuery {
+            limit: None,
+            offset: None,
+            period: Some("24h".to_string()),
+            status: None,
+            q: Some("backup".to_string()),
+        }),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let attempts = body["data"][0]["attempts"]
+        .as_array()
+        .expect("public logs return attempts as an array");
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(
+        attempts[0],
+        serde_json::json!({"provider": "primary", "outcome": "retryable", "status": 500})
+    );
+    assert_eq!(
+        attempts[1],
+        serde_json::json!({"provider": "backup", "outcome": "ok", "status": 200})
+    );
+    assert!(
+        !body.to_string().contains("upstream exploded"),
+        "raw upstream errors must never be published: {body}"
+    );
 }

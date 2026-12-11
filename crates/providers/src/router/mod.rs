@@ -9,7 +9,13 @@ mod prompts;
 mod refresh;
 mod secrets_helper;
 mod stores;
+
+#[cfg(test)]
+mod tests;
+
 use stores::EngineStores;
+
+#[derive(Debug, Clone)]
 pub struct ResolvedChain {
     pub providers: Vec<ProviderConfig>,
 }

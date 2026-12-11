@@ -457,7 +457,6 @@ pub async fn stream_chat_completion_with(
     let mut carry = String::new();
     let mut byte_carry = Vec::new();
     let mut done_sent = false;
-    let started = std::time::Instant::now();
     let probe = ctx.ttft.clone();
     let usage_probe = ctx.usage.clone();
     let mut prompt_tokens: i64 = 0;
@@ -470,7 +469,7 @@ pub async fn stream_chat_completion_with(
         .bytes_stream()
         .map(move |chunk| -> Result<String, anyhow::Error> {
             let bytes = chunk?;
-            super::stamp_ttft(&probe, started);
+            super::stamp_ttft(&probe);
             let text = super::decode_utf8_chunk(&mut byte_carry, &bytes);
             let mut output = String::new();
             for data in super::drain_sse_data(&text, &mut carry) {

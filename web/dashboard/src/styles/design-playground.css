@@ -718,6 +718,52 @@
 }
 .pg-hint { margin: 0; font-size: var(--text-xs); line-height: var(--leading-sm); color: var(--text-muted); }
 
+/* ---------- Cost estimate ---------- */
+.pg-estimate {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid var(--line); border-radius: var(--radius-md);
+  background: var(--surface-0);
+  transition: opacity var(--dur-micro) var(--ease);
+}
+.pg-estimate.is-loading { opacity: 0.65; }
+.pg-estimate-head { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+.pg-estimate-tokens {
+  font: 400 var(--text-label)/1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums; color: var(--text-muted);
+}
+.pg-estimate-note {
+  margin-left: auto; min-width: 0;
+  font-size: var(--text-label); line-height: var(--leading-label);
+  color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pg-estimate-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pg-estimate-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: 1px var(--space-1); border-radius: var(--radius-xs);
+  font-size: var(--text-xs); line-height: var(--leading-sm);
+}
+.pg-estimate-row.is-best { background: rgb(var(--accent-rgb) / 0.08); }
+.pg-estimate-row.is-best .pg-estimate-cost { color: var(--accent); font-weight: 600; }
+.pg-estimate-model {
+  min-width: 0; display: inline-flex; align-items: baseline; gap: var(--space-1);
+  overflow: hidden; white-space: nowrap;
+}
+.pg-estimate-provider { flex: none; color: var(--text-muted); }
+.pg-estimate-model-id {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-mono); font-size: var(--text-label);
+}
+.pg-estimate-cost {
+  flex: none; font-family: var(--font-mono); font-size: var(--text-label);
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+.pg-estimate-cost.is-none { font-family: inherit; font-style: italic; color: var(--text-muted); }
+.pg-estimate-skel { padding: 1px var(--space-1); }
+.pg-estimate-skel .skeleton-line-sm { width: 42%; }
+.pg-estimate-empty { margin: 0; font-size: var(--text-label); line-height: var(--leading-label); color: var(--text-muted); }
+@media (max-width: 639px) { .pg-estimate-note { display: none; } }
+
 /* ---------- Model picker ---------- */
 .pg-pick {
   position: absolute; left: var(--space-2); bottom: calc(100% + var(--space-2)); z-index: 50;

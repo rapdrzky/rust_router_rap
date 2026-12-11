@@ -17,12 +17,12 @@
   let page = $state<RoutePage>(initialPage);
 
   const titles: Record<RoutePage, string> = {
-    home: 'Rap Router | One endpoint for configured LLM providers',
+    home: 'Home | Rap Router',
     bansos: 'Bansos | Rap Router',
     status: 'Status | Rap Router',
     logs: 'Logs | Rap Router',
     login: 'Sign In | Rap Router',
-    keycheck: 'Check API Key | Rap Router',
+    keycheck: 'Check Api Key | Rap Router',
   };
 
   type ViewTransitionDocument = Document & {

@@ -1,5 +1,6 @@
 // Command palette state (port of static/js/palette.js).
 import { dash } from './dash.svelte.ts';
+import { captureFocus, restoreFocus } from './focus';
 
 export interface PaletteRow {
   type: string;
@@ -46,7 +47,10 @@ function actionRows(): PaletteRow[] {
   return actions.map((a) => ({ type: 'action', label: a.label, sub: '', run: a.run, match: a.label }));
 }
 
+let paletteReturnFocus: HTMLElement | null = null;
+
 export function openPalette() {
+  if (!palette.open) paletteReturnFocus = captureFocus();
   palette.open = true;
   palette.query = '';
   palette.idx = 0;
@@ -56,6 +60,8 @@ export function closePalette() {
   if (!palette.open) return;
   palette.open = false;
   palette.idx = 0;
+  restoreFocus(paletteReturnFocus);
+  paletteReturnFocus = null;
 }
 export function paletteBuild() {
   const q = palette.query.trim().toLowerCase();
@@ -73,6 +79,6 @@ export function paletteMove(step: number) {
 export function paletteRun() {
   const row = palette.rows[palette.idx];
   if (!row) return;
-  palette.open = false;
+  closePalette();
   row.run();
 }

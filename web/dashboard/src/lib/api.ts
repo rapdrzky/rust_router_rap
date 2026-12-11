@@ -34,7 +34,7 @@ export async function requestRaw(input: string | Request, init?: RequestInit): P
       const win = window as unknown as { __rapLoginRedirecting?: boolean };
       if (!win.__rapLoginRedirecting) {
         win.__rapLoginRedirecting = true;
-        location.href = '/login';
+        location.href = '/signin';
       }
     }
   }

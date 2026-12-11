@@ -1,4 +1,4 @@
-use super::common::{app_state, seed_source, test_db};
+use super::common::{app_state, call_route, seed_source, test_db};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
@@ -40,8 +40,14 @@ async fn every_dashboard_route_is_mounted() {
         ("POST", "/keys/k1/check"),
         ("POST", "/keys/k1/reveal"),
         ("POST", "/keys/k1/regenerate"),
+        ("PUT", "/keys/k1/bansos-public"),
         ("GET", "/keys/k1/footer"),
         ("PUT", "/keys/k1/footer"),
+        // prices / estimate
+        ("GET", "/keys/k1/usage"),
+        ("POST", "/prices/import/preview"),
+        ("POST", "/prices/import/apply"),
+        ("POST", "/estimate"),
         // providers
         ("GET", "/providers"),
         ("POST", "/providers"),
@@ -180,6 +186,122 @@ async fn every_dashboard_route_is_mounted() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn new_routes_are_gated_by_the_dashboard_guard() {
+    let _guard = super::ENV_LOCK.lock().await;
+    let (_state, app) = router().await;
+    for (method, path) in [
+        ("GET", "/keys/k1/usage"),
+        ("POST", "/prices/import/preview"),
+        ("POST", "/prices/import/apply"),
+        ("POST", "/estimate"),
+    ] {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("sec-fetch-site", "same-origin")
+            .extension(ConnectInfo(SocketAddr::from(([203, 0, 113, 7], 40000))))
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            res.status(),
+            StatusCode::FORBIDDEN,
+            "{method} {path} must stay behind the dashboard guard"
+        );
+    }
+}
+
+#[tokio::test]
+async fn oauth_model_mutations_refresh_routing_cache() {
+    let _guard = super::ENV_LOCK.lock().await;
+    let pool = test_db("oauth-models-refresh").await;
+    sqlx::query(
+        "INSERT INTO oauth_connections (id, provider, name, access_token) \
+         VALUES ('c1', 'codex', 'codex-main', ?)",
+    )
+    .bind(crypto::secrets::seal_in("oauth_connections.access_token", "tok").unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO oauth_models (id, connection_id, model_id, enabled) \
+         VALUES ('m1', 'c1', 'gpt-x', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let shared: SharedState = Arc::new(pool);
+    let engine = Arc::new(RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let app = crate::transport::http::dashboard_router(
+        shared.clone(),
+        app_state(&shared, engine.clone()),
+    );
+    async fn routes_to(engine: &RoutingEngine, model: &str) -> bool {
+        engine.resolve(model).await.is_ok()
+    }
+    assert!(
+        routes_to(&engine, "gpt-x").await,
+        "the seeded model must be in the cache"
+    );
+    let (status, body) = call_route(
+        &app,
+        "PUT",
+        "/oauth/codex/models/gpt-x",
+        Some(r#"{"enabled":false}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["enabled"], false);
+    assert!(
+        !routes_to(&engine, "gpt-x").await,
+        "a disabled model must leave the routing cache"
+    );
+    let (status, body) = call_route(
+        &app,
+        "POST",
+        "/oauth/codex/models",
+        Some(r#"{"model_id":"gpt-y"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        routes_to(&engine, "gpt-y").await,
+        "an added model must reach the routing cache"
+    );
+    let (status, body) = call_route(
+        &app,
+        "PUT",
+        "/oauth/codex/models/bulk",
+        Some(r#"{"action":"disable_all"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        !routes_to(&engine, "gpt-y").await,
+        "a bulk-disabled model must leave the routing cache"
+    );
+    let (status, body) = call_route(
+        &app,
+        "PUT",
+        "/oauth/codex/models/gpt-y",
+        Some(r#"{"enabled":true}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        routes_to(&engine, "gpt-y").await,
+        "a re-enabled model must return to the routing cache"
+    );
+    let (status, body) = call_route(&app, "DELETE", "/oauth/codex/models/gpt-y", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        !routes_to(&engine, "gpt-y").await,
+        "a deleted model must leave the routing cache"
+    );
 }
 
 static METRICS_ENV_LOCK: Mutex<()> = Mutex::new(());

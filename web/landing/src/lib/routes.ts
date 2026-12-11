@@ -18,7 +18,7 @@ export function routeFromPath(pathname: string): RoutePage | null {
       return 'status';
     case '/logs':
       return 'logs';
-    case '/login':
+    case '/signin':
       return 'login';
     case '/checkapikey':
       return 'keycheck';

@@ -53,6 +53,22 @@ async fn forget_cached_response(pool: &SharedState, key: &str) {
         .await;
 }
 
+/// Records one provider attempt for the usage row's fallback chain.
+fn record_attempt(
+    log: &super::usage::AttemptLog,
+    provider: &str,
+    outcome: &'static str,
+    status: Option<u16>,
+) {
+    if let Ok(mut list) = log.lock() {
+        list.push(super::usage::Attempt {
+            provider: provider.to_string(),
+            outcome,
+            status,
+        });
+    }
+}
+
 /// A stream that already sent headers cannot change its HTTP status. Emit a
 /// structured error frame instead of aborting the body, so clients still see
 /// why the stream ended. Anthropic clients get `event: error` from the
@@ -83,6 +99,7 @@ pub(super) async fn execute_provider(
     quota_lease: Option<std::sync::Arc<engine::auth::QuotaLease>>,
     keepalive: KeepAlive,
     tag: Option<String>,
+    attempts: super::usage::AttemptLog,
 ) -> ExecOutcome {
     let client_ip: Option<String> = client_ip.map(|s| s.to_string());
     let user_ip: Option<String> = user_ip.map(|s| s.to_string());
@@ -202,7 +219,8 @@ pub(super) async fn execute_provider(
             let key_masked = key_policy.as_ref().and_then(|k| k.key_prefix.clone());
             let engine_for_log = state.engine.clone();
             let logged = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let ttft_cell: CapturedTtft = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let ttft_cell: CapturedTtft =
+                std::sync::Arc::new(std::sync::Mutex::new(super::TtftSample::Dispatched(start)));
             let provider_id_for_log = provider.id.clone();
             let usage_guard = std::sync::Arc::new(StreamLogGuard {
                 pool: pool.clone(),
@@ -244,6 +262,7 @@ pub(super) async fn execute_provider(
                 .map(|_| std::sync::Arc::new(tokio::sync::Mutex::new(String::new())));
             let sse_cell = sse_buf.clone();
             let sse_done = sse_buf.clone();
+            let attempts_for_log = attempts.clone();
             let frames = stream
                 .map({
                     let active_guard = active_guard.clone();
@@ -252,11 +271,8 @@ pub(super) async fn execute_provider(
                     move |chunk| {
                         let _keep_active = &active_guard;
                         let _keep_usage = &usage_guard;
-                        if chunk.is_ok()
-                            && let Ok(mut t) = ttft_note.lock()
-                            && t.is_none()
-                        {
-                            *t = Some(start.elapsed().as_millis() as i64);
+                        if chunk.is_ok() {
+                            crate::providers::stamp_ttft(&Some(ttft_note.clone()));
                         }
                         chunk.map(|text| {
                             if let Some(cell) = &sse_cell
@@ -302,7 +318,7 @@ pub(super) async fn execute_provider(
                                 )
                                 .await;
                             }
-                            let ttft_ms = ttft_cell.lock().ok().and_then(|g| *g);
+                            let ttft_ms = ttft_cell.lock().ok().and_then(|g| super::ttft_ms(*g));
                             let _ = log_usage(
                                 &pool,
                                 usage::UsageRecord {
@@ -330,6 +346,7 @@ pub(super) async fn execute_provider(
                                     connection,
                                     is_stream: true,
                                     tag,
+                                    attempts: super::usage::attempts_json(&attempts_for_log),
                                 },
                             )
                             .await;
@@ -338,6 +355,7 @@ pub(super) async fn execute_provider(
                     }
                 }));
             let body = footer::sse_body(frames, footer.clone(), &req_payload.model);
+            record_attempt(&attempts, &provider.name, "ok", Some(200));
             state.engine.record_success(provider.id.clone()).await;
             let resp = Response::builder()
                 .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
@@ -383,7 +401,8 @@ pub(super) async fn execute_provider(
             let logged = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let key_id = key_policy.as_ref().map(|k| k.id.clone());
             let key_masked = key_policy.as_ref().and_then(|k| k.key_prefix.clone());
-            let ttft_cell: CapturedTtft = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let ttft_cell: CapturedTtft =
+                std::sync::Arc::new(std::sync::Mutex::new(super::TtftSample::Unsent));
             let ttft_chunk = ttft_cell.clone();
             let usage_probe: crate::providers::UsageProbe =
                 std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -459,6 +478,7 @@ pub(super) async fn execute_provider(
                     let completion_chars_after = completion_chars.clone();
                     let upstream_error_after = upstream_error_chunk.clone();
                     let engine_after = state.engine.clone();
+                    let attempts_for_log = attempts.clone();
                     let frames = stream.map({
                         let active_guard = active_guard.clone();
                         move |chunk| {
@@ -467,10 +487,8 @@ pub(super) async fn execute_provider(
                             // response byte; keep the first-frame fallback only.
                             if let Ok(text) = &chunk
                                 && text.lines().any(|l| !l.trim().is_empty() && !l.starts_with(':'))
-                                && let Ok(mut t) = ttft_chunk.lock()
-                                && t.is_none()
                             {
-                                *t = Some(start.elapsed().as_millis() as i64);
+                                crate::providers::stamp_ttft(&Some(ttft_chunk.clone()));
                             }
                             chunk.inspect(|text| {
                                 let mut parsed = Vec::new();
@@ -607,7 +625,7 @@ pub(super) async fn execute_provider(
                             } else {
                                 (200, None)
                             };
-                            let ttft_ms = ttft_cell.lock().ok().and_then(|g| *g);
+                            let ttft_ms = ttft_cell.lock().ok().and_then(|g| super::ttft_ms(*g));
                             let _ = log_usage(
                                 &pool_after,
                                 usage::UsageRecord {
@@ -631,6 +649,7 @@ pub(super) async fn execute_provider(
                                     connection,
                                     is_stream: true,
                                     tag: tag_after,
+                                    attempts: super::usage::attempts_json(&attempts_for_log),
                                 },
                             )
                             .await;
@@ -638,6 +657,7 @@ pub(super) async fn execute_provider(
                         Ok::<bytes::Bytes, anyhow::Error>(bytes::Bytes::new())
                     }));
                     let body = footer::sse_body(frames, footer.clone(), &stream_model);
+                    record_attempt(&attempts, &provider.name, "ok", Some(200));
                     let resp = Response::builder()
                         .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
                         .header(axum::http::header::CACHE_CONTROL, "no-cache")
@@ -675,6 +695,7 @@ pub(super) async fn execute_provider(
     engine::domain::events::publish_active();
     match result {
         Ok(response) => {
+            record_attempt(&attempts, &provider.name, "ok", Some(200));
             let latency = start.elapsed().as_millis() as i64;
             let model_actual = response.model.clone();
             let pt = response.usage.prompt_tokens as i64;
@@ -739,6 +760,7 @@ pub(super) async fn execute_provider(
                     connection: connection.clone(),
                     is_stream: false,
                     tag: tag.clone(),
+                    attempts: super::usage::attempts_json(&attempts),
                 },
             )
             .await
@@ -770,8 +792,17 @@ pub(super) async fn execute_provider(
                 e
             );
             let retryable = provider_is_retryable(&e);
-            if retryable {
+            let status = crate::providers::upstream_status(&format!("{}", e));
+            record_attempt(
+                &attempts,
+                &provider.name,
+                if retryable { "retryable" } else { "error" },
+                status,
+            );
+            if counts_toward_breaker(retryable, status) {
                 state.engine.record_failure(provider.id.clone()).await;
+            }
+            if retryable {
                 ExecOutcome::Retryable(e)
             } else {
                 state.engine.end_probe(provider.id.clone()).await;
@@ -792,6 +823,13 @@ pub(super) async fn execute_provider(
         }
     }
 }
+/// Whether a provider failure should count against the circuit breaker. A 429
+/// is handled by failover to another provider; it is not a provider outage, so
+/// it must not open the breaker. Transport errors carry no status and still
+/// count, as do retryable upstream 5xx responses.
+fn counts_toward_breaker(retryable: bool, status: Option<u16>) -> bool {
+    retryable && status != Some(429)
+}
 fn provider_is_retryable(e: &anyhow::Error) -> bool {
     let msg = format!("{}", e);
     if msg.contains("transport error") {
@@ -803,8 +841,8 @@ fn provider_is_retryable(e: &anyhow::Error) -> bool {
 }
 #[cfg(test)]
 mod tests {
-    use super::provider_is_retryable;
     use super::{StreamCacheEntry, cache_stream_response, forget_cached_response};
+    use super::{counts_toward_breaker, provider_is_retryable};
     use engine::SharedState;
     use std::sync::Arc;
 
@@ -890,5 +928,27 @@ mod tests {
         assert!(provider_is_retryable(&anyhow::anyhow!(
             "transport error: connection reset by peer"
         )));
+    }
+
+    #[test]
+    fn breaker_ignores_rate_limits_but_counts_real_failures() {
+        assert!(!counts_toward_breaker(true, Some(429)));
+        assert!(counts_toward_breaker(true, Some(503)));
+        assert!(counts_toward_breaker(true, None));
+        assert!(!counts_toward_breaker(false, None));
+        assert!(!counts_toward_breaker(false, Some(500)));
+
+        let limited = anyhow::anyhow!("HTTP 429: slow down");
+        let outage = anyhow::anyhow!("HTTP 503: overloaded");
+        let transport = anyhow::anyhow!("transport error: connection reset by peer");
+        for (error, counts) in [(&limited, false), (&outage, true), (&transport, true)] {
+            let retryable = provider_is_retryable(error);
+            let status = crate::providers::upstream_status(&format!("{error}"));
+            assert_eq!(
+                counts_toward_breaker(retryable, status),
+                counts,
+                "unexpected breaker decision for {error}"
+            );
+        }
     }
 }

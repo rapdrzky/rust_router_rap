@@ -3,8 +3,9 @@
   import { request, unwrap, apiKeys as apiKeysClient } from '../../lib/api';
   import type { components as keysComponents } from '../../lib/api/keys';
   import { showToast, copyText, modalFocus } from '../../lib/ui.svelte.ts';
+  import { captureFocus, restoreFocus } from '../../lib/focus';
   import { showConfirm } from '../../lib/confirm.svelte.ts';
-  import { number, dateTime } from '../../lib/format';
+  import { number, dateTime, usdMicro } from '../../lib/format';
   import { dash, keysState, providersState, loadApiKeys } from '../../lib/dash.svelte.ts';
 
   interface KeyDefaults {
@@ -21,6 +22,7 @@
     is_active?: boolean;
     expires_at?: string | null;
     secret_class?: string;
+    bansos_public?: boolean;
     daily_quota?: number | null;
     token_limit?: number | null;
     rpm?: number | null;
@@ -40,6 +42,56 @@
       last_client_ip?: string;
       last_client_region?: string;
     };
+  }
+
+  interface KeyUsageDay {
+    day: string;
+    requests: number;
+    tokens: number;
+    cost_micro_usd: number;
+  }
+
+  interface KeyUsageModel {
+    model: string;
+    requests: number;
+    tokens: number;
+    cost_micro_usd: number;
+  }
+
+  interface KeyUsageRecent {
+    timestamp: string;
+    model: string;
+    provider_name: string;
+    status_code: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    cost_micro_usd: number;
+    latency_ms: number;
+  }
+
+  interface KeyUsageDetail {
+    key: {
+      id: string;
+      name: string;
+      key_prefix?: string | null;
+      secret_class?: string;
+      is_active?: boolean;
+      expires_at?: string | null;
+      rpm?: number | null;
+      concurrency?: number | null;
+      daily_quota?: number | null;
+      token_limit?: number | null;
+    };
+    totals: {
+      requests: number;
+      tokens_in: number;
+      tokens_out: number;
+      cost_micro_usd: number;
+      errors: number;
+    };
+    days: KeyUsageDay[];
+    top_models: KeyUsageModel[];
+    recent: KeyUsageRecent[];
   }
 
   interface KeyForm {
@@ -102,11 +154,21 @@
   let keyRevealErrorFor = $state<string | number | null>(null);
   let keySnippet = $state<ApiKeyRow | null>(null);
   let keySnippetLang = $state<'curl' | 'python' | 'node'>('curl');
+  let usageKey = $state<ApiKeyRow | null>(null);
+  let usageDetail = $state<KeyUsageDetail | null>(null);
+  let usageDays = $state(30);
+  let usageLoading = $state(false);
+  let usageError = $state('');
+  let usageTrigger: HTMLElement | null = null;
 
   let form = $state<KeyForm>(emptyKeyForm());
   let editingApiKey = $state<string | number | null>(null);
   let generatedKey = $state('');
   let showGeneratedKeyPopup = $state(false);
+  let keyFormTrigger: HTMLElement | null = null;
+  let generatedKeyTrigger: HTMLElement | null = null;
+  let keyDetailTrigger: HTMLElement | null = null;
+  let keySnippetTrigger: HTMLElement | null = null;
 
   let bulkMenuOpen = $state(false);
   let rowMenuOpen = $state<string | number | null>(null);
@@ -130,10 +192,13 @@
     if (apiKeys.length === 0) keyLoading = true;
     try {
       const PAGE = 500;
-      const rows: NonNullable<Awaited<ReturnType<typeof apiKeysClient.list>>['data']> = [];
+      // The generated key types do not carry the bansos flag yet; widen at the use site.
+      type ListedKey = NonNullable<Awaited<ReturnType<typeof apiKeysClient.list>>['data']>[number]
+        & { bansos_public?: boolean };
+      const rows: ListedKey[] = [];
       for (let offset = 0; ; offset += PAGE) {
         const page = await apiKeysClient.list(PAGE, offset);
-        const batch = page.data ?? [];
+        const batch = (page.data ?? []) as ListedKey[];
         rows.push(...batch);
         if (batch.length < PAGE) break;
       }
@@ -151,6 +216,7 @@
           rpm: f.rpm,
           concurrency: f.concurrency,
           secret_class: f.secret_class,
+          bansos_public: f.bansos_public,
           providers: f.providers,
           models: f.models,
           usage: {
@@ -363,9 +429,10 @@
       const { data: d } = await apiKeysClient.create(formPayload);
       if (d.api_key) {
         generatedKey = d.api_key;
-        showGeneratedKeyPopup = true;
         form = emptyKeyForm();
         closeApiKeyForm();
+        showGeneratedKeyPopup = true;
+        generatedKeyTrigger = captureFocus();
         showToast('Secret key created', 'success');
         await reloadKeys();
       } else {
@@ -452,6 +519,7 @@
       concurrency: k.concurrency ?? null,
     };
     editingApiKey = k.id;
+    keyFormTrigger = captureFocus();
     keyProvQuery = '';
     keyModelQuery = '';
     keysState.showAddApiKey = true;
@@ -463,15 +531,19 @@
     editingApiKey = null;
     keyProvQuery = '';
     keyModelQuery = '';
+    restoreFocus(keyFormTrigger);
+    keyFormTrigger = null;
   }
 
   function addApiKeyFromScratch() {
     editingApiKey = null;
     form = emptyKeyForm();
+    keyFormTrigger = captureFocus();
     keysState.showAddApiKey = true;
   }
 
   function openKeySnippet(k: ApiKeyRow) {
+    keySnippetTrigger = captureFocus();
     keySnippet = k;
     keySnippetLang = 'curl';
   }
@@ -479,6 +551,8 @@
   function closeKeySnippet() {
     if (!keySnippet) return;
     keySnippet = null;
+    restoreFocus(keySnippetTrigger);
+    keySnippetTrigger = null;
   }
 
   function keySnippetKey(): string {
@@ -547,6 +621,39 @@
     }
   }
 
+  async function toggleBansosPublic(k: ApiKeyRow) {
+    const publish = !k.bansos_public;
+    if (publish) {
+      const name = k.name || 'this key';
+      const ok = await showConfirm(
+        'Show on bansos page',
+        'Anyone who opens /bansos will see the full secret for "' + name + '" and can send requests with it, '
+        + 'within the limits set on this key. Show it?',
+        'Show key',
+        { tone: 'primary' },
+      );
+      if (!ok) return;
+    }
+    loading.toggleApiKey = k.id;
+    try {
+      const d = unwrap(await request('/api/keys/' + encodeURIComponent(String(k.id)) + '/bansos-public', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bansos_public: publish }),
+      })) as { updated?: boolean };
+      if (d.updated) {
+        showToast(publish ? '"' + (k.name || 'Key') + '" is now on the bansos page' : 'Key taken off the bansos page', 'success');
+      } else {
+        showToast('This key is not on the bansos page', 'info');
+      }
+      await reloadKeys();
+    } catch (e) {
+      showToast('Failed to update: ' + (e as Error).message, 'error');
+    } finally {
+      loading.toggleApiKey = null;
+    }
+  }
+
   async function toggleApiKey(id: string | number, active: boolean) {
     loading.toggleApiKey = id;
     try {
@@ -574,6 +681,7 @@
   }
 
   function openKeyCheckDetail(id: string | number, report: unknown) {
+    keyDetailTrigger = captureFocus();
     keysState.keyCheckDetail = { id, key: apiKeys.find((k) => k.id === id) || null, report };
   }
 
@@ -583,6 +691,67 @@
     keysState.revealedKey = null;
     keyRevealError = '';
     keyRevealErrorFor = null;
+    restoreFocus(keyDetailTrigger);
+    keyDetailTrigger = null;
+  }
+
+  // ---- usage detail sheet ----------------------------------------------------
+  async function openKeyUsage(k: ApiKeyRow) {
+    usageTrigger = captureFocus();
+    usageKey = k;
+    usageDays = 30;
+    await loadKeyUsage(k.id, usageDays);
+  }
+
+  async function loadKeyUsage(id: string | number, days: number) {
+    usageLoading = true;
+    usageError = '';
+    usageDetail = null;
+    try {
+      const body = await request(
+        '/api/keys/' + encodeURIComponent(String(id)) + '/usage?days=' + days,
+      );
+      if (!usageKey || usageKey.id !== id) return;
+      usageDetail = unwrap(body) as KeyUsageDetail;
+    } catch (e) {
+      if (!usageKey || usageKey.id !== id) return;
+      usageError = 'Cannot load usage: ' + ((e as Error).message || 'unknown error');
+    } finally {
+      if (usageKey && usageKey.id === id) usageLoading = false;
+    }
+  }
+
+  function setUsageDays(days: number) {
+    if (!usageKey || usageDays === days) return;
+    usageDays = days;
+    loadKeyUsage(usageKey.id, days);
+  }
+
+  function closeKeyUsage() {
+    if (!usageKey) return;
+    usageKey = null;
+    usageDetail = null;
+    usageError = '';
+    usageLoading = false;
+    restoreFocus(usageTrigger);
+    usageTrigger = null;
+  }
+
+  function usageMaxRequests(rows: KeyUsageDay[]): number {
+    return Math.max(1, ...rows.map((r) => r.requests || 0));
+  }
+
+  function usageMaxModels(rows: KeyUsageModel[]): number {
+    return Math.max(1, ...rows.map((r) => r.requests || 0));
+  }
+
+  function usageBarPct(value: number, max: number): number {
+    if (max <= 0) return 0;
+    return Math.max(2, Math.min(100, Math.round((value / max) * 100)));
+  }
+
+  function usageDayLabel(day: string): string {
+    return day.length >= 10 ? day.slice(5) : day;
   }
 
   async function revealApiKey(id: string | number) {
@@ -651,6 +820,8 @@
     if (!showGeneratedKeyPopup) return;
     showGeneratedKeyPopup = false;
     generatedKey = '';
+    restoreFocus(generatedKeyTrigger);
+    generatedKeyTrigger = null;
   }
 
   // ---- display helpers --------------------------------------------------------
@@ -785,9 +956,47 @@
     return t;
   }
 
+  const KEY_STATUSES = ['all', 'active', 'disabled', 'expired'] as const;
+
+  function setKeyFilter(next: string) {
+    keyFilter = next as typeof keyFilter;
+    writeKeyFilterUrl();
+  }
+
+  function setKeyQuery(next: string) {
+    keyQuery = next;
+    writeKeyFilterUrl();
+  }
+
+  function keyFiltersActive(): boolean {
+    return keyQuery.trim() !== '' || keyFilter !== 'all';
+  }
+
+  function writeKeyFilterUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const q = keyQuery.trim();
+    if (q) params.set('q', q.slice(0, 120));
+    else params.delete('q');
+    if (keyFilter !== 'all') params.set('status', keyFilter);
+    else params.delete('status');
+    const next = params.toString();
+    const search = next ? '?' + next : '';
+    if (search === window.location.search) return;
+    history.replaceState(history.state, '', window.location.pathname + search + window.location.hash);
+  }
+
+  function readKeyFilterUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get('q') || '').slice(0, 120);
+    if (q) keyQuery = q;
+    const status = params.get('status');
+    if (status && (KEY_STATUSES as readonly string[]).includes(status)) keyFilter = status as typeof keyFilter;
+  }
+
   function resetKeyFilters() {
     keyQuery = '';
     keyFilter = 'all';
+    writeKeyFilterUrl();
   }
 
   function keyRows(): ApiKeyRow[] {
@@ -800,6 +1009,7 @@
       const hay = [
         k.name,
         k.key_prefix || '',
+        keyPrefixDisplay(k).text,
         keyClassLabel(k),
         keyStatusLabel(k),
         keyExpiryText(k),
@@ -834,6 +1044,32 @@
   function kcdPrefix(): string {
     const k = kcdKey();
     return k && k.key_prefix ? k.key_prefix : 'prefix not recorded';
+  }
+
+  // The list endpoint only exposes the stored mask (`key_prefix`); there is no
+  // `key_masked` on this payload. Peel the mask without inventing key bytes:
+  // literal prefix first, then the literal tail when the mask kept one, then
+  // the last four characters of the key record id as a disambiguator.
+  function keyPrefixDisplay(k: ApiKeyRow): { text: string; title: string } {
+    const raw = (k.key_prefix || '').trim();
+    if (!raw) {
+      return { text: 'prefix not recorded', title: 'Created before masked prefixes were recorded' };
+    }
+    const star = raw.indexOf('*');
+    if (star === -1) {
+      if (raw.length <= 12) return { text: raw, title: 'Literal key prefix' };
+      return { text: raw.slice(0, 8) + '…' + raw.slice(-4), title: 'Key prefix and its last four available characters' };
+    }
+    const head = raw.slice(0, star);
+    const tail = raw.slice(star).replace(/\*/g, '');
+    if (tail) {
+      return { text: head + '…' + tail.slice(-4), title: 'Key prefix and its last four available characters' };
+    }
+    const idTail = String(k.id).slice(-4);
+    return {
+      text: (head || 'key') + '…' + idTail,
+      title: 'Key prefix plus the last four characters of the key record id; the secret tail is not stored',
+    };
   }
 
   const kcdRevealed = () => {
@@ -900,6 +1136,7 @@
     if (keysState.showAddApiKey) closeApiKeyForm();
     else if (showGeneratedKeyPopup) closeGeneratedKeyPopup();
     else if (keysState.keyCheckDetail) closeKeyCheckDetail();
+    else if (usageKey) closeKeyUsage();
     else if (keySnippet) closeKeySnippet();
   }
 
@@ -913,6 +1150,7 @@
   }
 
   onMount(() => {
+    readKeyFilterUrl();
     loadKeys();
     document.addEventListener('pointerdown', onDocPointerDown);
     document.addEventListener('keydown', onDocKeydown);
@@ -1002,18 +1240,26 @@
       <div class="ui-toolbar-group ks-toolbar-search">
         <div class="ui-search">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input bind:value={keyQuery} type="text" class="ui-input" placeholder="Search name, prefix, status" spellcheck="false" autocomplete="off" aria-label="Search keys">
+          <input value={keyQuery} oninput={(e) => setKeyQuery(e.currentTarget.value)} type="text" class="ui-input" placeholder="Search name, prefix, status" spellcheck="false" autocomplete="off" aria-label="Search keys">
         </div>
       </div>
       <span class="ui-toolbar-rule" aria-hidden="true"></span>
       <div class="ui-toolbar-group">
         <div class="ui-seg" role="group" aria-label="Filter by status">
-          <button type="button" aria-pressed={keyFilter==='all'} onclick={() => (keyFilter = 'all')}>All</button>
-          <button type="button" aria-pressed={keyFilter==='active'} onclick={() => (keyFilter = 'active')}>Active</button>
-          <button type="button" aria-pressed={keyFilter==='disabled'} onclick={() => (keyFilter = 'disabled')}>Inactive</button>
-          <button type="button" aria-pressed={keyFilter==='expired'} onclick={() => (keyFilter = 'expired')}>Expired</button>
+          <button type="button" aria-pressed={keyFilter==='all'} onclick={() => setKeyFilter('all')}>All</button>
+          <button type="button" aria-pressed={keyFilter==='active'} onclick={() => setKeyFilter('active')}>Active</button>
+          <button type="button" aria-pressed={keyFilter==='disabled'} onclick={() => setKeyFilter('disabled')}>Inactive</button>
+          <button type="button" aria-pressed={keyFilter==='expired'} onclick={() => setKeyFilter('expired')}>Expired</button>
         </div>
       </div>
+      {#if keyFiltersActive()}
+        <div class="ui-toolbar-group">
+          <span class="ui-toolbar-title ui-num">{keyRows().length} of {apiKeys.length}</span>
+          <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" onclick={resetKeyFilters} title="Clear search and status filter">
+            <span>Reset</span>
+          </button>
+        </div>
+      {/if}
       <span class="ui-toolbar-spacer"></span>
       <div class="ui-toolbar-group">
         <span class="ui-toolbar-title">Bulk</span>
@@ -1069,6 +1315,7 @@
         </thead>
         <tbody>
           {#each keyRows() as k (k.id)}
+            {@const prefix = keyPrefixDisplay(k)}
             <tr class:ks-row-off={!k.is_active}>
               <td>
                 <div class="ks-id">
@@ -1076,11 +1323,15 @@
                     <span>{(k.name || '').charAt(0).toUpperCase()}</span>
                   </span>
                   <span class="ks-id-txt">
-                    <span class="ks-name">{k.name}</span>
+                    <button type="button" class="ks-name ks-name-btn"
+                            onclick={() => openKeyUsage(k)}
+                            title={'Open usage detail for ' + (k.name || 'this key')}>{k.name}</button>
                     <span class="ks-id-sub">
-                      <code class="ks-mask" title={k.key_prefix ? 'Masked credential. Open details to reveal the secret' : 'Created before masked prefixes were recorded'}
-                            >{k.key_prefix || 'prefix not recorded'}</code>
+                      <code class="ks-mask" title={prefix.title}>{prefix.text}</code>
                       <span class="ui-badge">{keyClassLabel(k)}</span>
+                      {#if k.bansos_public}
+                        <span class="ui-badge ui-badge-accent" title="This key is shown on the public /bansos page">Public</span>
+                      {/if}
                     </span>
                   </span>
                 </div>
@@ -1120,6 +1371,12 @@
                         <button type="button" onclick={() => { rowMenuOpen = null; startEditApiKey(k); }}>Edit name, scope, limits</button>
                         <button type="button" onclick={() => { rowMenuOpen = null; openKeySnippet(k); }}>Integration snippet</button>
                         <button type="button" onclick={() => { rowMenuOpen = null; openSecretKey(k.id); }}>Details and stats</button>
+                        {#if keyClass(k) === 'bansos'}
+                          <hr>
+                          <button type="button" onclick={() => { rowMenuOpen = null; toggleBansosPublic(k); }}>
+                            {k.bansos_public ? 'Hide from bansos page' : 'Show on bansos page'}
+                          </button>
+                        {/if}
                         <hr>
                         <button type="button" class="is-danger ks-act-del" onclick={() => { rowMenuOpen = null; deleteApiKey(k.id); }}
                                 disabled={loading.deleteApiKey === k.id}>
@@ -1155,10 +1412,10 @@
     <div class="ui-scrim" role="presentation" tabindex="-1" use:modalFocus={() => keysState.showAddApiKey}
          onclick={(e) => { if (e.target === e.currentTarget) closeApiKeyForm(); }}
          onkeydown={(e) => { if (e.key === 'Escape') closeApiKeyForm(); }}>
-      <div class="ui-modal ui-modal-lg" role="dialog" aria-modal="true" aria-label="Secret key form">
+      <div class="ui-modal ui-modal-lg" role="dialog" aria-modal="true" aria-labelledby="apiKeyFormTitle">
         <header class="ui-modal-head">
           <div class="min-w-0 flex-1">
-            <h2 class="ui-modal-title">{editingApiKey ? 'Edit secret key: ' + form.name : 'Create new secret key'}</h2>
+            <h2 id="apiKeyFormTitle" class="ui-modal-title">{editingApiKey ? 'Edit secret key: ' + form.name : 'Create new secret key'}</h2>
           </div>
           <button onclick={() => closeApiKeyForm()} class="ui-icon-btn" aria-label="Close">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -1352,9 +1609,9 @@
          onclick={(e) => { if (e.target === e.currentTarget) closeGeneratedKeyPopup(); }}
          onkeydown={(e) => { if (e.key === 'Escape') closeGeneratedKeyPopup(); }}>
       {#if generatedKey}
-        <div class="ui-modal ui-modal-sm" role="dialog" aria-modal="true" aria-label="Secret key created">
+        <div class="ui-modal ui-modal-sm" role="dialog" aria-modal="true" aria-labelledby="generatedKeyTitle">
           <header class="ui-modal-head">
-            <h2 class="ui-modal-title">Secret key created</h2>
+            <h2 id="generatedKeyTitle" class="ui-modal-title">Secret key created</h2>
             <button onclick={() => closeGeneratedKeyPopup()} class="ui-icon-btn" aria-label="Close">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
@@ -1378,10 +1635,10 @@
          use:modalFocus={() => !!keysState.keyCheckDetail}
          onclick={(e) => { if (e.target === e.currentTarget) closeKeyCheckDetail(); }}
          onkeydown={(e) => { if (e.key === 'Escape') closeKeyCheckDetail(); }}>
-      <div class="ui-modal ks-sheet" role="dialog" aria-modal="true" aria-label={'Details for ' + (kcdName() || 'key')}>
+      <div class="ui-modal ks-sheet" role="dialog" aria-modal="true" aria-labelledby="keyDetailTitle">
         <header class="ui-modal-head">
           <div class="min-w-0 flex-1">
-            <h2 class="ui-modal-title">{kcdName()}</h2>
+            <h2 id="keyDetailTitle" class="ui-modal-title">{kcdName()}</h2>
             <span class="ui-status {kcdActiveClass()}">{kcdActiveLabel()}</span>
           </div>
           <button onclick={() => closeKeyCheckDetail()} class="ui-icon-btn" aria-label="Close">
@@ -1535,14 +1792,174 @@
     </div>
   {/if}
 
+  {#if usageKey}
+    <div class="ui-scrim" role="presentation" tabindex="-1"
+         use:modalFocus={() => !!usageKey}
+         onclick={(e) => { if (e.target === e.currentTarget) closeKeyUsage(); }}
+         onkeydown={(e) => { if (e.key === 'Escape') closeKeyUsage(); }}>
+      <div class="ui-modal ks-sheet" role="dialog" aria-modal="true" aria-labelledby="keyUsageTitle">
+        <header class="ui-modal-head">
+          <div class="min-w-0 flex-1">
+            <h2 id="keyUsageTitle" class="ui-modal-title">{usageKey.name}</h2>
+            <span class="ui-status {usageKey.is_active ? 'ui-status-ok' : 'ui-status-idle'}">{usageKey.is_active ? 'Active' : 'Inactive'}</span>
+          </div>
+          <button type="button" onclick={() => closeKeyUsage()} class="ui-icon-btn" aria-label="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="ui-modal-body min-h-0">
+          <div class="ks-usage-range" role="group" aria-label="Usage window">
+            {#each [7, 30, 90] as d (d)}
+              <button type="button" class="ui-btn ui-btn-sm"
+                      class:ui-btn-primary={usageDays === d}
+                      class:ui-btn-ghost={usageDays !== d}
+                      aria-pressed={usageDays === d}
+                      onclick={() => setUsageDays(d)}>{d} days</button>
+            {/each}
+          </div>
+          {#if usageLoading}
+            <div class="ks-sheet-loading" aria-busy="true">
+              <div class="skeleton skeleton-title"></div>
+              <div class="skeleton skeleton-line"></div>
+              <div class="skeleton skeleton-block"></div>
+            </div>
+          {:else if usageError}
+            <div class="inline-error" role="alert">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+              <span class="inline-error-text">{usageError}</span>
+              <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm"
+                      onclick={() => usageKey && loadKeyUsage(usageKey.id, usageDays)}>Retry</button>
+            </div>
+          {:else if usageDetail}
+            {@const u = usageDetail}
+            {#if u.totals.requests === 0 && u.recent.length === 0}
+              <div class="state-empty">
+                <span class="state-empty-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5m0 14h16M8 15l3-4 3 3 4-6"/></svg>
+                </span>
+                <p class="state-empty-title">No usage yet</p>
+                <p class="state-empty-text">Requests made with this key appear here within a minute.</p>
+              </div>
+            {:else}
+              <section class="ui-card">
+                <div class="ui-card-head"><h3 class="ui-card-title">{usageDays}-day summary</h3></div>
+                <div class="ui-card-body ks-usage-stats">
+                  <div class="ui-stat">
+                    <span class="ui-num ui-stat-value">{number(u.totals.requests)}</span>
+                    <span class="ui-stat-meta">requests</span>
+                  </div>
+                  <div class="ui-stat">
+                    <span class="ui-num ui-stat-value">{number(u.totals.tokens_in + u.totals.tokens_out)}</span>
+                    <span class="ui-stat-meta">{number(u.totals.tokens_in)} in · {number(u.totals.tokens_out)} out</span>
+                  </div>
+                  <div class="ui-stat">
+                    <span class="ui-num ui-stat-value">{usdMicro(u.totals.cost_micro_usd)}</span>
+                    <span class="ui-stat-meta">cost</span>
+                  </div>
+                  <div class="ui-stat">
+                    <span class="ui-num ui-stat-value" class:ks-bad={u.totals.errors > 0}>{number(u.totals.errors)}</span>
+                    <span class="ui-stat-meta">failed requests</span>
+                  </div>
+                </div>
+              </section>
+              <section class="ui-card">
+                <div class="ui-card-head">
+                  <h3 class="ui-card-title">Daily requests</h3>
+                  <span class="ui-muted ks-chart-total">{u.days.length} active {u.days.length === 1 ? 'day' : 'days'}</span>
+                </div>
+                <div class="ui-card-body">
+                  {#if u.days.length}
+                    <div class="ks-bars" role="img" aria-label={'Daily requests for ' + (usageKey.name || 'this key')}>
+                      {#each u.days as d (d.day)}
+                        <div class="ks-bar-col"
+                             title={d.day + ': ' + number(d.requests) + ' requests · ' + number(d.tokens) + ' tokens · ' + usdMicro(d.cost_micro_usd)}>
+                          <div class="ks-bar-wrap">
+                            <div class="ks-bar" style={'height:' + usageBarPct(d.requests, usageMaxRequests(u.days)) + '%'}></div>
+                          </div>
+                          {#if u.days.length <= 31}
+                            <span class="ks-bar-label">{usageDayLabel(d.day)}</span>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {:else}
+                    <p class="ui-help">No requests in this window.</p>
+                  {/if}
+                </div>
+              </section>
+              <section class="ui-card">
+                <div class="ui-card-head"><h3 class="ui-card-title">Top models</h3></div>
+                <div class="ui-card-body">
+                  {#if u.top_models.length}
+                    <ul class="ks-model-list">
+                      {#each u.top_models as m (m.model)}
+                        <li class="ks-model-row">
+                          <span class="ks-model-name ui-num" title={m.model}>{m.model || '(unnamed model)'}</span>
+                          <span class="ks-model-track" aria-hidden="true">
+                            <span class="ks-model-fill" style={'width:' + usageBarPct(m.requests, usageMaxModels(u.top_models)) + '%'}></span>
+                          </span>
+                          <span class="ui-num ks-model-num">{number(m.requests)} req</span>
+                          <span class="ui-num ks-model-cost">{usdMicro(m.cost_micro_usd)}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {:else}
+                    <p class="ui-help">No model usage in this window.</p>
+                  {/if}
+                </div>
+              </section>
+              <section class="ui-card">
+                <div class="ui-card-head"><h3 class="ui-card-title">Recent requests</h3></div>
+                <div class="ui-card-body">
+                  {#if u.recent.length}
+                    <div class="ui-table-wrap">
+                      <table class="ui-table ks-recent">
+                        <thead>
+                          <tr>
+                            <th>Time</th>
+                            <th>Model</th>
+                            <th>Provider</th>
+                            <th>Status</th>
+                            <th class="is-num">Tokens</th>
+                            <th class="is-num">Cost</th>
+                            <th class="is-num">Latency</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {#each u.recent as r, i (r.timestamp + '#' + i)}
+                            <tr>
+                              <td class="ui-num">{dateTime(r.timestamp)}</td>
+                              <td class="ks-recent-model" title={r.model}>{r.model || '-'}</td>
+                              <td>{r.provider_name || '-'}</td>
+                              <td><span class="ui-status {r.status_code >= 400 ? 'ui-status-danger' : 'ui-status-ok'}">{r.status_code}</span></td>
+                              <td class="is-num ui-num">{number(usageTokens(r))}</td>
+                              <td class="is-num ui-num">{usdMicro(r.cost_micro_usd)}</td>
+                              <td class="is-num ui-num">{number(r.latency_ms)} ms</td>
+                            </tr>
+                          {/each}
+                        </tbody>
+                      </table>
+                    </div>
+                  {:else}
+                    <p class="ui-help">No requests recorded.</p>
+                  {/if}
+                </div>
+              </section>
+            {/if}
+          {/if}
+        </div>
+      </div>
+    </div>
+  {/if}
+
   {#if keySnippet}
     <div class="ui-scrim" role="presentation" tabindex="-1" use:modalFocus={() => !!keySnippet}
          onclick={(e) => { if (e.target === e.currentTarget) closeKeySnippet(); }}
          onkeydown={(e) => { if (e.key === 'Escape') closeKeySnippet(); }}>
-      <div class="ui-modal" role="dialog" aria-modal="true" aria-label="Integration code snippet">
+      <div class="ui-modal" role="dialog" aria-modal="true" aria-labelledby="keySnippetTitle">
         <header class="ui-modal-head">
           <div class="min-w-0 flex-1">
-            <h2 class="ui-modal-title">Integration snippet</h2>
+            <h2 id="keySnippetTitle" class="ui-modal-title">Integration snippet</h2>
             <p class="ui-help">{keySnippet ? ('For ' + keySnippet.name) : ''}</p>
           </div>
           <button onclick={() => closeKeySnippet()} class="ui-icon-btn" aria-label="Close">

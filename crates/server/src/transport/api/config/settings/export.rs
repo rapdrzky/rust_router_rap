@@ -261,7 +261,7 @@ async fn build_payload(pool: &SharedState) -> anyhow::Result<(Value, Vec<String>
     .fetch_optional(&**pool)
     .await?;
     let settings_rows = sqlx::query_as::<_, (String, String)>(
-        "SELECT key, value FROM gateway_settings          WHERE key != 'response_footer' AND key != 'sync_token'            AND key NOT LIKE 'oauth_client_secret.%' ORDER BY key",
+        "SELECT key, value FROM gateway_settings          WHERE key != 'response_footer' AND key != 'sync_token' AND key != 'bansos_public_key_id'            AND key NOT LIKE 'oauth_client_secret.%' ORDER BY key",
     )
     .fetch_all(&**pool)
     .await

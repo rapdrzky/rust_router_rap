@@ -3,6 +3,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use engine::SharedState;
+use tower::ServiceExt as _;
 pub const DASHBOARD_SLUGS: &[&str] = &[
     "overview",
     "providers",
@@ -55,16 +56,84 @@ fn cache_control_for(path: &str) -> &'static str {
         NO_CACHE
     }
 }
-pub async fn static_cache_mw(
-    req: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> axum::response::Response {
-    let path = req.uri().path().to_string();
-    let mut res = next.run(req).await;
-    if res.status() != axum::http::StatusCode::OK {
-        return res;
+
+/// `/api` and `/v1` are machine endpoints: an unmatched path there must keep
+/// returning the JSON error envelope, never an HTML page.
+fn is_api_path(path: &str) -> bool {
+    matches!(path, "/api" | "/v1") || path.starts_with("/api/") || path.starts_with("/v1/")
+}
+
+pub async fn api_not_found() -> axum::response::Response {
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        axum::Json(serde_json::json!({
+            "error": {
+                "code": "not_found",
+                "message": "The requested API route does not exist.",
+                "type": "not_found_error",
+            }
+        })),
+    )
+        .into_response()
+}
+
+/// Last-resort markup for a deployment whose static directory predates
+/// `404.html`; it keeps the response a real page instead of an empty body.
+const FALLBACK_404_HTML: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+<title>404 - Rap Router</title><style>body{margin:0;min-height:100dvh;display:grid;\
+place-items:center;background:#0c0809;color:#f5ebe6;font-family:system-ui,sans-serif}\
+main{text-align:center}h1{font-size:5rem;margin:0;color:#e0242e}\
+p{margin:8px 0 20px}a{color:#f5ebe6;min-height:44px;display:inline-flex;\
+align-items:center;padding:0 22px;border:1px solid #e0242e;border-radius:999px;\
+text-decoration:none}</style></head><body><main><h1>404</h1>\
+<p>This path does not exist.</p><a href=\"/\">Back to Home</a></main></body></html>";
+
+pub async fn not_found_page() -> axum::response::Response {
+    let body = match tokio::fs::read(crate::infra::paths::static_dir().join("404.html")).await {
+        Ok(bytes) => bytes,
+        Err(_) => FALLBACK_404_HTML.as_bytes().to_vec(),
+    };
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        body,
+    )
+        .into_response()
+}
+
+async fn not_found_for(path: &str) -> axum::response::Response {
+    if is_api_path(path) {
+        api_not_found().await
+    } else {
+        not_found_page().await
     }
-    if let Ok(header) = axum::http::HeaderValue::from_str(cache_control_for(&path)) {
+}
+
+/// Terminal fallback for every request no route claimed. Static files are
+/// served straight from the build output; anything missing becomes a 404,
+/// with HTML for pages and the JSON envelope for API paths. The status is
+/// set explicitly here, so it is 404 even if the file service's own response
+/// was a 200 (for example a directory index).
+pub async fn serve_static_or_404(req: axum::extract::Request) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    if req.method() != axum::http::Method::GET && req.method() != axum::http::Method::HEAD {
+        return not_found_for(&path).await;
+    }
+    let mut res = match tower_http::services::ServeDir::new(crate::infra::paths::static_dir())
+        .oneshot(req)
+        .await
+    {
+        Ok(res) => res.into_response(),
+        Err(_) => return not_found_for(&path).await,
+    };
+    if res.status() == axum::http::StatusCode::NOT_FOUND {
+        return not_found_for(&path).await;
+    }
+    // Same cache policy the static layer used to add.
+    if res.status() == axum::http::StatusCode::OK
+        && let Ok(header) = axum::http::HeaderValue::from_str(cache_control_for(&path))
+    {
         res.headers_mut()
             .insert(axum::http::header::CACHE_CONTROL, header);
     }
@@ -113,10 +182,10 @@ pub async fn serve_dashboard(
     if dashboard_session_present(&pool, &headers).await {
         return serve_static_file("index.html").await;
     }
-    // Point at the page that can actually mint a session: /login only works
+    // Point at the page that can actually mint a session: /signin only works
     // when password login is configured, otherwise the landing is correct.
     let target = if engine::auth::dashboard_login_enabled() {
-        "/login"
+        "/signin"
     } else {
         "/"
     };

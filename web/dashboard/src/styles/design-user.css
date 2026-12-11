@@ -30,6 +30,25 @@
 .uv-page .ui-stat-value.uv-st-ok { color: var(--ok); }
 .uv-page .ui-stat-value.uv-st-danger { color: var(--danger); }
 .uv-page .ui-stat-value.uv-st-mut { color: var(--text-muted); }
+/* Sidebar group labels keep the dashboard's caps language; active items get a
+   crimson left tick and a soft surface so the current panel reads at a glance. */
+.uv-portal .band-group-label {
+  display: flex; align-items: center; gap: 6px;
+  padding: var(--space-2) var(--space-2) 2px;
+  font: 600 var(--text-label)/var(--leading-label) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps); text-transform: uppercase;
+  color: var(--text-faint);
+}
+.uv-portal .band-group-label svg { color: var(--accent); }
+.uv-portal .tick-on {
+  background: rgb(var(--accent-rgb) / 0.09);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/* Mobile head stacks the actions under the title; keep them right-aligned so
+   the button does not look like part of the paragraph. */
+@media (max-width: 768px) {
+  .uv-page .ui-page-actions { justify-content: flex-end; }
+}
 
 /* Chip identitas kunci di topbar: pill hairline, nama ivory, kelas mono caps. */
 .user-id-chip {

@@ -453,7 +453,7 @@ pub async fn dashboard_user_session(State(pool): State<SharedState>, req: Reques
         );
     }
     if let Some(exp) = &expires_at
-        && exp.as_str() <= engine::auth::now_utc_text().as_str()
+        && engine::auth::expiry_passed(exp)
     {
         engine::auth::note_keycheck_failure(peer);
         return error(

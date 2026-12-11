@@ -275,3 +275,187 @@ async fn delete_removes_only_the_requested_version() {
     assert_eq!(missing_params.status(), 400);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn import_row(
+    provider: &str,
+    model: &str,
+    input: i64,
+    output: i64,
+    effective_from: Option<&str>,
+) -> crate::transport::api::PriceImportRow {
+    crate::transport::api::PriceImportRow {
+        provider: provider.to_string(),
+        model: model.to_string(),
+        input_micro_per_mtok: input,
+        output_micro_per_mtok: output,
+        cached_input_micro_per_mtok: None,
+        reasoning_micro_per_mtok: None,
+        effective_from: effective_from.map(str::to_string),
+    }
+}
+
+#[tokio::test]
+async fn import_preview_reports_added_changed_unchanged_and_errors_without_writing() {
+    let (dir, state) = test_state("import-preview").await;
+    insert_provider(&state, "p1").await;
+    store::db::prices::set_price(
+        &state.pool,
+        "p1",
+        "m1",
+        "2026-01-01 00:00:00",
+        engine::money::TokenPrices {
+            input_micro_per_mtok: 1_000_000,
+            output_micro_per_mtok: 2_000_000,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    store::db::prices::set_price(
+        &state.pool,
+        "p1",
+        "m2",
+        "2026-01-01 00:00:00",
+        engine::money::TokenPrices {
+            input_micro_per_mtok: 700_000,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let body = crate::transport::api::PriceImportRequest {
+        rows: vec![
+            import_row("p1", "m1", 3_000_000, 2_000_000, None),
+            import_row("provider P1", "m2", 700_000, 0, None),
+            import_row("p1", "m3", 500_000, 0, None),
+            import_row("ghost", "m4", 1_000_000, 0, None),
+            import_row("p1", "  ", 1_000_000, 0, None),
+        ],
+    };
+    let resp = crate::transport::api::import_preview(State(state.pool.clone()), Json(body)).await;
+    assert_eq!(resp.status(), 200);
+    let body = body_json(resp).await;
+
+    assert_eq!(body["added"].as_array().unwrap().len(), 1);
+    assert_eq!(body["added"][0]["provider"], "Provider p1");
+    assert_eq!(body["added"][0]["model"], "m3");
+    assert_eq!(body["added"][0]["new"]["input_micro_per_mtok"], 500_000);
+
+    assert_eq!(body["changed"].as_array().unwrap().len(), 1);
+    assert_eq!(body["changed"][0]["provider"], "Provider p1");
+    assert_eq!(body["changed"][0]["old"]["input_micro_per_mtok"], 1_000_000);
+    assert_eq!(body["changed"][0]["new"]["input_micro_per_mtok"], 3_000_000);
+    assert_eq!(body["unchanged"], 1);
+
+    let errors = body["errors"].as_array().unwrap();
+    assert_eq!(
+        errors.len(),
+        2,
+        "unknown provider and blank model are row errors"
+    );
+    assert_eq!(errors[0]["row"], 4);
+    assert_eq!(errors[1]["row"], 5);
+
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM model_prices")
+        .fetch_one(&*state.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 2, "preview never writes");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn import_apply_writes_only_added_and_changed_versions() {
+    let (dir, state) = test_state("import-apply").await;
+    insert_provider(&state, "p1").await;
+    store::db::prices::set_price(
+        &state.pool,
+        "p1",
+        "m1",
+        "2026-01-01 00:00:00",
+        engine::money::TokenPrices {
+            input_micro_per_mtok: 1_000_000,
+            output_micro_per_mtok: 1_000_000,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let body = crate::transport::api::PriceImportRequest {
+        rows: vec![
+            import_row("p1", "m1", 3_000_000, 3_000_000, None),
+            import_row("Provider p1", "m2", 500_000, 0, Some("2026-08-01")),
+            import_row("p1", "m1", -1, 0, None),
+        ],
+    };
+    let resp = crate::transport::api::import_apply(State(state.pool.clone()), Json(body)).await;
+    assert_eq!(resp.status(), 200);
+    let body = body_json(resp).await;
+    assert_eq!(body["applied"], 2);
+    assert_eq!(body["added"].as_array().unwrap().len(), 1);
+    assert_eq!(body["changed"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        body["errors"].as_array().unwrap().len(),
+        1,
+        "negative price is skipped"
+    );
+
+    let m1_versions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM model_prices WHERE provider_id = 'p1' AND model_id = 'm1'",
+    )
+    .fetch_one(&*state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        m1_versions, 2,
+        "apply adds a new version instead of rewriting the old one"
+    );
+    let latest_input: i64 = sqlx::query_scalar(
+        "SELECT input_micro_per_mtok FROM model_prices WHERE provider_id = 'p1' AND model_id = 'm1' \
+         ORDER BY effective_from DESC LIMIT 1",
+    )
+    .fetch_one(&*state.pool)
+    .await
+    .unwrap();
+    assert_eq!(latest_input, 3_000_000);
+
+    let m2: (i64, String) = sqlx::query_as(
+        "SELECT input_micro_per_mtok, effective_from FROM model_prices \
+         WHERE provider_id = 'p1' AND model_id = 'm2'",
+    )
+    .fetch_one(&*state.pool)
+    .await
+    .unwrap();
+    assert_eq!(m2.0, 500_000);
+    assert_eq!(m2.1, "2026-08-01 00:00:00");
+
+    let again = crate::transport::api::PriceImportRequest {
+        rows: vec![
+            import_row("p1", "m1", 3_000_000, 3_000_000, None),
+            import_row("Provider p1", "m2", 500_000, 0, Some("2026-08-01")),
+        ],
+    };
+    let preview =
+        crate::transport::api::import_preview(State(state.pool.clone()), Json(again)).await;
+    let preview_body = body_json(preview).await;
+    assert_eq!(
+        preview_body["unchanged"], 2,
+        "re-applying matching rows is a no-op"
+    );
+    assert_eq!(preview_body["added"].as_array().unwrap().len(), 0);
+    assert_eq!(preview_body["changed"].as_array().unwrap().len(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn import_rejects_an_empty_row_list() {
+    let (dir, state) = test_state("import-empty").await;
+    let body = crate::transport::api::PriceImportRequest { rows: Vec::new() };
+    let resp = crate::transport::api::import_preview(State(state.pool.clone()), Json(body)).await;
+    assert_eq!(resp.status(), 400);
+    let body = body_json(resp).await;
+    assert_eq!(body["error"]["code"], "invalid_price");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

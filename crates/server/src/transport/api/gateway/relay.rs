@@ -75,13 +75,14 @@ export default async function handler(req) {
       headers: { "content-type": "application/json" },
     });
   }
-  if (blockedTarget(target)) {
+  const targetUrl = target.replace(/\/$/, "") + relayPath;
+  // x-relay-path can move the host ("@127.0.0.1/"), so the URL actually fetched is checked too.
+  if (blockedTarget(target) || blockedTarget(targetUrl)) {
     return new Response(JSON.stringify({ error: "blocked" }), {
       status: 400,
       headers: { "content-type": "application/json" },
     });
   }
-  const targetUrl = target.replace(/\/$/, "") + relayPath;
   const headers = new Headers(req.headers);
   headers.delete("x-relay-target");
   headers.delete("x-relay-path");
@@ -152,13 +153,14 @@ export default {
         headers: { "content-type": "application/json" },
       });
     }
-    if (blockedTarget(target)) {
+    const targetUrl = target.replace(/\/$/, "") + relayPath;
+    // x-relay-path can move the host ("@127.0.0.1/"), so the URL actually fetched is checked too.
+    if (blockedTarget(target) || blockedTarget(targetUrl)) {
       return new Response(JSON.stringify({ error: "blocked" }), {
         status: 400,
         headers: { "content-type": "application/json" },
       });
     }
-    const targetUrl = target.replace(/\/$/, "") + relayPath;
     const headers = new Headers(request.headers);
     headers.delete("x-relay-target");
     headers.delete("x-relay-path");
@@ -229,13 +231,14 @@ Deno.serve(async (request) => {
       headers: { "content-type": "application/json" },
     });
   }
-  if (blockedTarget(target)) {
+  const targetUrl = target.replace(/\/$/, "") + relayPath;
+  // x-relay-path can move the host ("@127.0.0.1/"), so the URL actually fetched is checked too.
+  if (blockedTarget(target) || blockedTarget(targetUrl)) {
     return new Response(JSON.stringify({ error: "blocked" }), {
       status: 400,
       headers: { "content-type": "application/json" },
     });
   }
-  const targetUrl = target.replace(/\/$/, "") + relayPath;
   const headers = new Headers(request.headers);
   headers.delete("x-relay-target");
   headers.delete("x-relay-path");
@@ -299,12 +302,12 @@ for (const [index, source] of snippets.entries()) {
   assert(typeof handler === "function", `handler missing for snippet ${index}`);
   fetchCalls = [];
 
-  const invoke = async (configuredToken, suppliedToken) => {
+  const invoke = async (configuredToken, suppliedToken, target = "https://target.example", relayPath = "/resource") => {
     if (configuredToken === null) delete process.env.RAPROUTER_RELAY_TOKEN;
     else process.env.RAPROUTER_RELAY_TOKEN = configuredToken;
     const headers = new Headers({
-      "x-relay-target": "https://target.example",
-      "x-relay-path": "/resource",
+      "x-relay-target": target,
+      "x-relay-path": relayPath,
       authorization: "Bearer user-credential",
     });
     if (suppliedToken !== null) headers.set("x-relay-token", suppliedToken);
@@ -320,6 +323,11 @@ for (const [index, source] of snippets.entries()) {
   await denied("", expectedToken, `snippet ${index}, empty token`);
   await denied(expectedToken, null, `snippet ${index}, missing presented token`);
   await denied(expectedToken, "wrong-token", `snippet ${index}, wrong token`);
+  for (const relayPath of ["@127.0.0.1/", "@"]) {
+    const blocked = await invoke(expectedToken, expectedToken, "https://example.com", relayPath);
+    assert(blocked.status === 400, `snippet ${index}: relay path ${relayPath} was not blocked`);
+    assert(fetchCalls.length === 0, `snippet ${index}: relay path ${relayPath} reached fetch`);
+  }
   const response = await invoke(expectedToken, expectedToken);
   assert(response.status === 200, `snippet ${index}: valid token was rejected`);
   assert(fetchCalls.length === 1, `snippet ${index}: valid token was not forwarded`);

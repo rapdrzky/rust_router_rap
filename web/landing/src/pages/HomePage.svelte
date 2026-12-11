@@ -24,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_api_key("rr_your_api_key"),
     );
     let request = CreateChatCompletionRequestArgs::default()
-        .model("rapstrong-v1.0-flash:jailbreak")
+        .model("rapstrong-v1.0-flash")
         .messages([ChatCompletionRequestUserMessage::from("Hi, Rap").into()])
         .build()?;
     let response = client.chat().create(request).await?;
@@ -42,7 +42,7 @@ client = OpenAI(
     api_key="rr_your_api_key",
 )
 response = client.chat.completions.create(
-    model="rapstrong-v1.0-flash:jailbreak",
+    model="rapstrong-v1.0-flash",
     messages=[{"role": "user", "content": "Hi, Rap"}],
 )
 print(response.choices[0].message.content)`,
@@ -96,8 +96,8 @@ print(response.choices[0].message.content)`,
       <span class="accent">Faster Response</span>
     </h1>
     <p class="hero-lede">
-      One OpenAI-compatible endpoint for all your providers. Route, fall back,
-      and account for every request without changing your client.
+      One endpoint for every AI provider. OpenAI compatible routing, fallbacks,
+      and usage tracking with zero client changes.
     </p>
     <div class="hero-cta">
       <div class="hero-actions">
@@ -143,7 +143,7 @@ print(response.choices[0].message.content)`,
             .<span class="tok-fn">with_api_key</span>(<span class="tok-str">"rr_your_api_key"</span>),
     );
     <span class="tok-key">let</span> request = CreateChatCompletionRequestArgs::<span class="tok-fn">default</span>()
-        .<span class="tok-fn">model</span>(<span class="tok-str">"rapstrong-v1.0-flash:jailbreak"</span>)
+        .<span class="tok-fn">model</span>(<span class="tok-str">"rapstrong-v1.0-flash"</span>)
         .<span class="tok-fn">messages</span>([ChatCompletionRequestUserMessage::<span class="tok-fn">from</span>(<span class="tok-str">"Hi, Rap"</span>).<span class="tok-fn">into</span>()])
         .<span class="tok-fn">build</span>()?;
     <span class="tok-key">let</span> response = client.chat().<span class="tok-fn">create</span>(request).<span class="tok-fn">await</span>?;
@@ -159,7 +159,7 @@ client = OpenAI(
     api_key=<span class="tok-str">"rr_your_api_key"</span>,
 )
 response = client.chat.completions.<span class="tok-fn">create</span>(
-    model=<span class="tok-str">"rapstrong-v1.0-flash:jailbreak"</span>,
+    model=<span class="tok-str">"rapstrong-v1.0-flash"</span>,
     messages=[&#123;<span class="tok-str">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-str">"content"</span>: <span class="tok-str">"Hi, Rap"</span>&#125;],
 )
 <span class="tok-fn">print</span>(response.choices&#91;0&#93;.message.content)</code></pre>
@@ -170,3 +170,4 @@ response = client.chat.completions.<span class="tok-fn">create</span>(
     </div>
   </div>
 </section>
+

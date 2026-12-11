@@ -159,6 +159,47 @@ fn status_clause(status: &str) -> Option<&'static str> {
     }
 }
 
+/// Public logs expose the fallback chain as provider names plus outcome and
+/// status only. Every field is re-checked here so a legacy or hand-written row
+/// cannot leak an upstream message through the column.
+fn sanitize_attempts(raw: Option<&str>) -> Vec<serde_json::Value> {
+    let parsed = raw
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let Some(items) = parsed.as_array() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let provider: String = item
+                .get("provider")?
+                .as_str()?
+                .chars()
+                .take(64)
+                .collect::<String>();
+            if provider.is_empty() {
+                return None;
+            }
+            let outcome = match item.get("outcome")?.as_str()? {
+                "ok" => "ok",
+                "retryable" => "retryable",
+                "error" => "error",
+                _ => return None,
+            };
+            let status = item
+                .get("status")
+                .and_then(|value| value.as_u64())
+                .and_then(|value| u16::try_from(value).ok());
+            Some(json!({
+                "provider": provider,
+                "outcome": outcome,
+                "status": status,
+            }))
+        })
+        .collect()
+}
+
 pub async fn logs(
     State(state): State<providers::proxy::AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -178,12 +219,13 @@ pub async fn logs(
         .filter(|q| !q.is_empty());
 
     let mut rows_sql = String::from(
-        "SELECT u.timestamp, \
-                COALESCE(NULLIF(u.model_actual, ''), NULLIF(u.model_requested, ''), ''), \
+        "SELECT u.timestamp, u.provider_name, \
+                COALESCE(NULLIF(u.model_requested, ''), NULLIF(u.model_actual, ''), ''), \
+                COALESCE(NULLIF(u.model_actual, ''), ''), \
                 COALESCE(u.status_code, 0), \
                 COALESCE(u.latency_ms, 0), u.ttft_ms, \
                 COALESCE(u.prompt_tokens, 0), \
-                COALESCE(u.completion_tokens, 0), COALESCE(u.cached_tokens, 0) \
+                COALESCE(u.completion_tokens, 0), COALESCE(u.cached_tokens, 0), u.attempts \
          FROM usage_logs u WHERE 1=1",
     );
     let mut count_sql = String::from("SELECT COUNT(*) FROM usage_logs u WHERE 1=1");
@@ -212,9 +254,22 @@ pub async fn logs(
 
     rows_sql.push_str(" ORDER BY u.timestamp DESC, u.id DESC LIMIT ? OFFSET ?");
 
-    let mut rows_stmt = sqlx::query_as::<_, (String, String, i64, i64, Option<i64>, i64, i64, i64)>(
-        sqlx::AssertSqlSafe(rows_sql),
-    );
+    let mut rows_stmt = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            Option<i64>,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+        ),
+    >(sqlx::AssertSqlSafe(rows_sql));
     for bind in &binds {
         rows_stmt = rows_stmt.bind(bind);
     }
@@ -240,16 +295,33 @@ pub async fn logs(
     let data: Vec<serde_json::Value> = rows
         .into_iter()
         .map(
-            |(timestamp, model, status_code, latency_ms, ttft_ms, prompt, completion, cached)| {
+            |(
+                timestamp,
+                provider_name,
+                model,
+                model_actual,
+                status_code,
+                latency_ms,
+                ttft_ms,
+                prompt,
+                completion,
+                cached,
+                attempts,
+            )| {
                 json!({
                     "timestamp": timestamp,
+                    "provider_name": provider_name,
                     "model": model,
+                    // The name the provider answered with; null when it is the
+                    // same as the requested name.
+                    "model_actual": (model_actual != model).then_some(model_actual),
                     "status_code": status_code,
                     "latency_ms": latency_ms,
                     "ttft_ms": ttft_ms,
                     "prompt_tokens": prompt,
                     "completion_tokens": completion,
                     "cached_tokens": cached,
+                    "attempts": sanitize_attempts(attempts.as_deref()),
                 })
             },
         )
@@ -264,6 +336,8 @@ pub async fn logs(
     }))
 }
 
+/// The key the owner put on the bansos page from the dashboard, with the
+/// limits and today's usage the page shows next to it.
 pub async fn bansos(
     State(state): State<providers::proxy::AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -271,11 +345,7 @@ pub async fn bansos(
     if !public_allowed(addr.ip()) {
         return too_many();
     }
-    let key = std::env::var("RR_BANSOS_PUBLIC_KEY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let Some(key) = key else {
+    let Some(id) = engine::auth::published_bansos_key_id(&state.pool).await else {
         let active: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM api_keys WHERE is_active = 1 \
              AND (COALESCE(key_prefix, '') LIKE 'rr_bankey%' \
@@ -284,33 +354,51 @@ pub async fn bansos(
         .fetch_one(&*state.pool)
         .await
         .unwrap_or(0);
-        return if active > 0 {
-            no_store(json!({
-                "data": {
-                    "available": false,
-                    "reason": "not_published",
-                    "active_keys": active,
-                }
-            }))
-        } else {
-            no_store(json!({ "data": { "available": false, "reason": "not_configured" } }))
-        };
+        return no_store(json!({
+            "data": { "available": false, "reason": "not_published", "active_keys": active }
+        }));
     };
 
-    let hash = engine::auth::hash_key(&key);
-    let info = match engine::auth::lookup_key(&state.pool, &hash).await {
-        Ok(Some(info)) => info,
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+        ),
+    >(
+        "SELECT key_sealed, expires_at, rpm, daily_quota, concurrency, token_limit \
+         FROM api_keys WHERE id = ? AND is_active = 1",
+    )
+    .bind(&id)
+    .fetch_optional(&*state.pool)
+    .await;
+    // Active and unexpired: the stored id only resolves while both hold.
+    let (sealed, expires_at, rpm, daily_quota, concurrency, token_limit) = match row {
+        Ok(Some(row)) => row,
         Ok(None) => {
             return no_store(json!({ "data": { "available": false, "reason": "key_not_active" } }));
         }
         Err(e) => return internal("public bansos lookup", e),
     };
+    let key = sealed
+        .and_then(|s| crypto::secrets::open_in("api_keys.key_sealed", &s).ok())
+        .unwrap_or_default();
+    if key.is_empty() {
+        return internal(
+            "public bansos secret",
+            "sealed secret missing or unreadable",
+        );
+    }
 
     let (requests_today, tokens_today): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), COALESCE(SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0) \
          FROM usage_logs WHERE key_id = ? AND timestamp >= datetime('now', '+7 hours', 'start of day')",
     )
-    .bind(&info.id)
+    .bind(&id)
     .fetch_one(&*state.pool)
     .await
     .unwrap_or((0, 0));
@@ -320,11 +408,11 @@ pub async fn bansos(
             "available": true,
             "key": key,
             "limits": {
-                "rpm": info.rpm,
-                "daily_quota": info.daily_quota,
-                "concurrency": info.concurrency,
-                "token_limit": info.token_limit,
-                "expires_at": info.expires_at,
+                "rpm": rpm,
+                "daily_quota": daily_quota,
+                "concurrency": concurrency,
+                "token_limit": token_limit,
+                "expires_at": expires_at,
             },
             "usage": {
                 "requests_today": requests_today,

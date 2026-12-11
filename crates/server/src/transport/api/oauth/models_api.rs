@@ -104,6 +104,7 @@ pub async fn set_oauth_model_enabled(
     if let Err(e) = upd {
         return crate::transport::api::internal_error("oauth model enable", e);
     }
+    crate::transport::api::refresh_routing(&state, "oauth model enable").await;
     engine::domain::events::publish_board("models");
     (StatusCode::OK, Json(json!({ "enabled": input.enabled }))).into_response()
 }
@@ -129,6 +130,7 @@ pub async fn delete_oauth_model(
     if let Err(e) = del {
         return crate::transport::api::internal_error("oauth model delete", e);
     }
+    crate::transport::api::refresh_routing(&state, "oauth model delete").await;
     engine::domain::events::publish_board("models");
     (StatusCode::OK, Json(json!({ "deleted": true }))).into_response()
 }
@@ -173,6 +175,7 @@ pub async fn bulk_oauth_models(
     if let Err(e) = upd {
         return crate::transport::api::internal_error("oauth models bulk", e);
     }
+    crate::transport::api::refresh_routing(&state, "oauth models bulk").await;
     engine::domain::events::publish_board("models");
     (StatusCode::OK, Json(json!({ "enabled": enabled == 1 }))).into_response()
 }
@@ -216,6 +219,7 @@ pub async fn add_oauth_model(
     if let Err(e) = res {
         return crate::transport::api::internal_error("oauth model add", e);
     }
+    crate::transport::api::refresh_routing(&state, "oauth model add").await;
     engine::domain::events::publish_board("models");
     (StatusCode::OK, Json(json!({ "model_id": mid }))).into_response()
 }

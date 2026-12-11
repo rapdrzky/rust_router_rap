@@ -4,10 +4,10 @@
 
 .notif-badge {
   position: absolute; top: 1px; right: 1px;
-  min-width: 15px; height: 15px; padding: 0 3px;
+  min-width: 16px; height: 16px; padding: 0 3px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft); color: var(--text);
-  font: 700 9px/15px var(--font-mono);
+  font: 700 10px/16px var(--font-mono);
   text-align: center; pointer-events: none;
   box-shadow: 0 0 0 2px var(--surface-0), inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
 }

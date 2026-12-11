@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { prices, unwrap } from '../../lib/api';
-  import { showToast } from '../../lib/ui.svelte.ts';
+  import { prices, requestRaw, unwrap } from '../../lib/api';
+  import { showToast, modalFocus } from '../../lib/ui.svelte.ts';
   import { showConfirm } from '../../lib/confirm.svelte.ts';
   import { providersState, loadProviders } from '../../lib/dash.svelte.ts';
   import { dateTime, number, usdMicro } from '../../lib/format.ts';
@@ -15,6 +15,59 @@
     reasoning_micro_per_mtok: number | null;
     effective_from: string;
   }
+
+  interface ImportPriceValues {
+    input_micro_per_mtok: number;
+    output_micro_per_mtok: number;
+    cached_input_micro_per_mtok: number | null;
+    reasoning_micro_per_mtok: number | null;
+  }
+
+  interface ImportAdded {
+    provider: string;
+    provider_id: string;
+    model: string;
+    effective_from: string;
+    new: ImportPriceValues;
+  }
+
+  interface ImportChanged {
+    provider: string;
+    provider_id: string;
+    model: string;
+    effective_from: string;
+    old: ImportPriceValues & { effective_from: string };
+    new: ImportPriceValues;
+  }
+
+  interface ImportRowError {
+    row: number;
+    provider: string;
+    model: string;
+    message: string;
+  }
+
+  interface ImportSummary {
+    added: ImportAdded[];
+    changed: ImportChanged[];
+    unchanged: number;
+    errors: ImportRowError[];
+    applied?: number;
+  }
+
+  const IMPORT_SAMPLE = `{
+  "rows": [
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "input_micro_per_mtok": 150000,
+      "output_micro_per_mtok": 600000,
+      "cached_input_micro_per_mtok": null,
+      "reasoning_micro_per_mtok": null,
+      "effective_from": null
+    }
+  ]
+}`;
 
   const MICRO_PER_USD = 1_000_000;
 
@@ -38,6 +91,16 @@
   let pReasoning = $state('');
 
   let providerSelect = $state<HTMLSelectElement | null>(null);
+
+  let importOpen = $state(false);
+  let importText = $state('');
+  let importBusy = $state<'preview' | 'apply' | null>(null);
+  let importError = $state('');
+  let importSummary = $state<ImportSummary | null>(null);
+  let importApplied = $state(false);
+  const importWrites = $derived(
+    importSummary ? importSummary.added.length + importSummary.changed.length : 0,
+  );
 
   function keyOf(row: { provider_id: string; model_id: string; effective_from: string }): string {
     return row.provider_id + '\u0000' + row.model_id + '\u0000' + row.effective_from;
@@ -205,6 +268,108 @@
     }
   }
 
+  function openImport() {
+    if (!importText.trim()) importText = IMPORT_SAMPLE;
+    importError = '';
+    importSummary = null;
+    importApplied = false;
+    importOpen = true;
+  }
+
+  function closeImport() {
+    if (importBusy) return;
+    importOpen = false;
+    importError = '';
+    importSummary = null;
+    importApplied = false;
+  }
+
+  function parseImportBody(): { rows: unknown[] } {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(importText);
+    } catch {
+      throw new Error('The import text is not valid JSON.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('The import body must be a JSON object with a rows array.');
+    }
+    const rows = (parsed as { rows?: unknown }).rows;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('The rows field must be a non-empty array.');
+    }
+    return { rows };
+  }
+
+  async function postImport<T>(path: string, body: unknown): Promise<T> {
+    const resp = await requestRaw(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return (await resp.json()) as T;
+  }
+
+  async function previewImport() {
+    if (importBusy) return;
+    importError = '';
+    let body: { rows: unknown[] };
+    try {
+      body = parseImportBody();
+    } catch (e) {
+      importSummary = null;
+      importError = (e as Error).message;
+      return;
+    }
+    importBusy = 'preview';
+    importApplied = false;
+    try {
+      importSummary = await postImport<ImportSummary>('/api/prices/import/preview', body);
+    } catch (e) {
+      importSummary = null;
+      importError = (e as Error).message;
+    } finally {
+      importBusy = null;
+    }
+  }
+
+  async function applyImport() {
+    if (importBusy || !importSummary || importWrites === 0 || importApplied) return;
+    importError = '';
+    let body: { rows: unknown[] };
+    try {
+      body = parseImportBody();
+    } catch (e) {
+      importError = (e as Error).message;
+      return;
+    }
+    importBusy = 'apply';
+    try {
+      const result = await postImport<ImportSummary>('/api/prices/import/apply', body);
+      importSummary = result;
+      importApplied = true;
+      const applied = result.applied ?? 0;
+      const skipped = result.errors.length;
+      showToast(
+        skipped
+          ? 'Imported ' + number(applied) + ' price versions; ' + number(skipped) + ' rows skipped.'
+          : 'Imported ' + number(applied) + ' price versions.',
+        skipped ? 'error' : 'success',
+      );
+      await loadPrices();
+      if (!skipped) {
+        importOpen = false;
+        importError = '';
+        importSummary = null;
+        importApplied = false;
+      }
+    } catch (e) {
+      importError = (e as Error).message;
+    } finally {
+      importBusy = null;
+    }
+  }
+
   onMount(() => {
     void (async () => {
       if (!providersState.providers.length) await loadProviders();
@@ -233,6 +398,9 @@
       <span class="ui-summary">
         <span><b>{number(entries.length)}</b> versions</span>
       </span>
+      <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={openImport}>
+        Import
+      </button>
       <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" onclick={() => loadPrices()} disabled={loading}>
         {loading ? 'Loading…' : 'Reload'}
       </button>
@@ -460,4 +628,218 @@
       </div>
     {/if}
   </section>
+  {#if importOpen}
+    <div
+      class="ui-scrim"
+      role="presentation"
+      tabindex="-1"
+      use:modalFocus={() => importOpen}
+      onclick={(e) => {
+        if (e.target === e.currentTarget) closeImport();
+      }}
+      onkeydown={(e) => {
+        if (e.key === 'Escape') closeImport();
+      }}
+    >
+      <div class="ui-modal ui-modal-lg price-import" role="dialog" aria-modal="true" aria-labelledby="priceImportTitle">
+        <header class="ui-modal-head">
+          <div class="min-w-0 flex-1">
+            <h2 id="priceImportTitle" class="ui-modal-title">Import prices</h2>
+          </div>
+          <button
+            type="button"
+            onclick={() => closeImport()}
+            class="ui-icon-btn"
+            aria-label="Close"
+            disabled={importBusy !== null}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </header>
+        <div class="ui-modal-body price-import-body">
+          <div class="price-import-intro">
+            <p class="price-import-hint">
+              Paste a JSON object with a rows array. Provider accepts an id or name. Prices are micro-USD per 1M tokens.
+              Leave effective_from empty to use the current WIB time.
+            </p>
+            <button
+              type="button"
+              class="ui-btn ui-btn-ghost ui-btn-sm"
+              onclick={() => {
+                importText = IMPORT_SAMPLE;
+                importSummary = null;
+                importApplied = false;
+                importError = '';
+              }}
+            >
+              Use example
+            </button>
+          </div>
+          <textarea
+            class="ui-textarea ui-mono price-import-json"
+            rows="12"
+            spellcheck="false"
+            aria-label="Price import JSON"
+            aria-invalid={importError ? 'true' : undefined}
+            value={importText}
+            oninput={(e) => {
+              importText = e.currentTarget.value;
+              importSummary = null;
+              importApplied = false;
+              importError = '';
+            }}
+          ></textarea>
+          {#if importError}
+            <div class="inline-error" role="alert">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+              <span class="inline-error-text">{importError}</span>
+            </div>
+          {/if}
+
+          {#if importSummary}
+            <div class="price-import-summary">
+              <div class="price-import-stats">
+                <span class="ui-badge ui-badge-neutral">added <b class="ui-num">{importSummary.added.length}</b></span>
+                <span class="ui-badge ui-badge-accent">changed <b class="ui-num">{importSummary.changed.length}</b></span>
+                <span class="ui-badge ui-badge-neutral">unchanged <b class="ui-num">{importSummary.unchanged}</b></span>
+                {#if importSummary.errors.length > 0}
+                  <span class="ui-badge ui-badge-danger">errors <b class="ui-num">{importSummary.errors.length}</b></span>
+                {/if}
+              </div>
+
+              {#if importSummary.added.length > 0}
+                <h3 class="price-diff-title">New versions</h3>
+                <div class="ui-table-wrap price-diff-wrap">
+                  <table class="ui-table price-diff-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Provider</th>
+                        <th scope="col">Model</th>
+                        <th scope="col" class="num">Input</th>
+                        <th scope="col" class="num">Output</th>
+                        <th scope="col" class="num">Cache</th>
+                        <th scope="col" class="num">Reasoning</th>
+                        <th scope="col">Effective</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {#each importSummary.added as row (row.provider_id + '\u0000' + row.model + '\u0000' + row.effective_from)}
+                        <tr>
+                          <td>{row.provider}</td>
+                          <td class="cfg-mono">{row.model}</td>
+                          <td class="num">{usdMicro(row.new.input_micro_per_mtok)}</td>
+                          <td class="num">{usdMicro(row.new.output_micro_per_mtok)}</td>
+                          <td class="num">{usdMicro(row.new.cached_input_micro_per_mtok)}</td>
+                          <td class="num">{usdMicro(row.new.reasoning_micro_per_mtok)}</td>
+                          <td class="price-when">{dateTime(row.effective_from)}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+
+              {#if importSummary.changed.length > 0}
+                <h3 class="price-diff-title">Changed versions</h3>
+                <div class="ui-table-wrap price-diff-wrap">
+                  <table class="ui-table price-diff-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Provider</th>
+                        <th scope="col">Model</th>
+                        <th scope="col" class="num">Input old to new</th>
+                        <th scope="col" class="num">Output old to new</th>
+                        <th scope="col" class="num">Cache old to new</th>
+                        <th scope="col" class="num">Reasoning old to new</th>
+                        <th scope="col">Effective</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {#each importSummary.changed as row (row.provider_id + '\u0000' + row.model + '\u0000' + row.effective_from)}
+                        <tr>
+                          <td>{row.provider}</td>
+                          <td class="cfg-mono">{row.model}</td>
+                          <td class="num price-diff-cell">
+                            <span class="price-diff-old">{usdMicro(row.old.input_micro_per_mtok)}</span>
+                            <span class="price-diff-arrow">to</span>
+                            <span class="price-diff-new">{usdMicro(row.new.input_micro_per_mtok)}</span>
+                          </td>
+                          <td class="num price-diff-cell">
+                            <span class="price-diff-old">{usdMicro(row.old.output_micro_per_mtok)}</span>
+                            <span class="price-diff-arrow">to</span>
+                            <span class="price-diff-new">{usdMicro(row.new.output_micro_per_mtok)}</span>
+                          </td>
+                          <td class="num price-diff-cell">
+                            <span class="price-diff-old">{usdMicro(row.old.cached_input_micro_per_mtok)}</span>
+                            <span class="price-diff-arrow">to</span>
+                            <span class="price-diff-new">{usdMicro(row.new.cached_input_micro_per_mtok)}</span>
+                          </td>
+                          <td class="num price-diff-cell">
+                            <span class="price-diff-old">{usdMicro(row.old.reasoning_micro_per_mtok)}</span>
+                            <span class="price-diff-arrow">to</span>
+                            <span class="price-diff-new">{usdMicro(row.new.reasoning_micro_per_mtok)}</span>
+                          </td>
+                          <td class="price-when">{dateTime(row.effective_from)}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+
+              {#if importSummary.errors.length > 0}
+                <h3 class="price-diff-title">Rows skipped</h3>
+                <ul class="price-diff-errors">
+                  {#each importSummary.errors as err (err.row + '\u0000' + err.message)}
+                    <li>
+                      <span class="price-diff-rowno">row {err.row}</span>
+                      <span class="cfg-mono price-diff-keys">{err.provider || '-'} / {err.model || '-'}</span>
+                      <span>{err.message}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+
+              {#if importWrites === 0 && importSummary.errors.length === 0}
+                <p class="price-import-none">
+                  Nothing to apply. All {number(importSummary.unchanged)} rows already match the active prices.
+                </p>
+              {/if}
+            </div>
+          {/if}
+        </div>
+        <footer class="ui-modal-foot">
+          <button type="button" class="ui-btn ui-btn-ghost" onclick={() => closeImport()} disabled={importBusy !== null}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="ui-btn ui-btn-secondary"
+            class:is-loading={importBusy === 'preview'}
+            onclick={() => previewImport()}
+            disabled={importBusy !== null}
+          >
+            <span>{importBusy === 'preview' ? 'Previewing' : 'Preview'}</span>
+          </button>
+          <button
+            type="button"
+            class="ui-btn ui-btn-primary"
+            class:is-loading={importBusy === 'apply'}
+            onclick={() => applyImport()}
+            disabled={importBusy !== null || !importSummary || importWrites === 0 || importApplied}
+          >
+            <span>
+              {importBusy === 'apply'
+                ? 'Applying'
+                : importApplied
+                  ? 'Applied'
+                  : importWrites > 0
+                    ? 'Apply ' + number(importWrites)
+                    : 'Apply'}
+            </span>
+          </button>
+        </footer>
+      </div>
+    </div>
+  {/if}
 </div>

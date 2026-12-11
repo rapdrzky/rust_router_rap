@@ -11,14 +11,14 @@ async fn test_proxy_mutations_refresh_routing_cache() {
     let pool = test_db("proxy-cache-refresh").await;
     sqlx::query(
         "INSERT INTO proxies (id, name, url, is_active, created_at) \
-         VALUES (1, 'px', 'http://127.0.0.1:9', 1, '2026-01-01 00:00:00')",
+         VALUES ('1', 'px', 'http://127.0.0.1:9', 1, '2026-01-01 00:00:00')",
     )
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO providers (id, name, type, api_key, priority_weight, proxy_id) \
-         VALUES (1, 'p', 'mock', 'k', 1, 1)",
+         VALUES ('1', 'p', 'mock', 'k', 1, '1')",
     )
     .execute(&pool)
     .await
@@ -59,10 +59,11 @@ async fn test_proxy_mutations_refresh_routing_cache() {
         engine.egress_proxy_for(&cfg).await.is_none(),
         "a deleted proxy must leave the routing cache"
     );
-    let released: Option<i64> = sqlx::query_scalar("SELECT proxy_id FROM providers WHERE id = 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let released: Option<String> =
+        sqlx::query_scalar("SELECT proxy_id FROM providers WHERE id = '1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(released, None, "the assigned provider falls back to direct");
 }
 #[tokio::test]
@@ -71,14 +72,14 @@ async fn test_proxy_route_surface() {
     let pool = test_db("proxy-routes").await;
     sqlx::query(
         "INSERT INTO proxies (id, name, url, is_active, created_at) \
-         VALUES (1, 'px', 'http://127.0.0.1:9', 1, '2026-01-01 00:00:00')",
+         VALUES ('1', 'px', 'http://127.0.0.1:9', 1, '2026-01-01 00:00:00')",
     )
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO providers (id, name, type, api_key, priority_weight) \
-         VALUES (1, 'p', 'mock', 'k', 1)",
+         VALUES ('1', 'p', 'mock', 'k', 1)",
     )
     .execute(&pool)
     .await
@@ -105,11 +106,11 @@ async fn test_proxy_route_surface() {
         &app,
         "POST",
         "/proxies/assign",
-        Some(r#"{"provider_ids":[1],"proxy_id":1}"#),
+        Some(r#"{"provider_ids":["1"],"proxy_id":"1"}"#),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["assigned"][0], 1);
+    assert_eq!(body["assigned"][0], "1");
     let (status, body) = call_route(&app, "DELETE", "/proxies/1", None).await;
     assert_eq!(
         status,
@@ -120,6 +121,47 @@ async fn test_proxy_route_surface() {
     let (status, body) = call_route(&app, "DELETE", "/proxies/1", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_error(&body);
+}
+#[tokio::test]
+async fn bulk_delete_accepts_string_ids() {
+    let _guard = super::ENV_LOCK.lock().await;
+    let pool = test_db("proxy-bulk-delete").await;
+    for name in ["px-a", "px-b"] {
+        sqlx::query(
+            "INSERT INTO proxies (id, name, url, is_active, created_at) \
+             VALUES (?, ?, 'http://127.0.0.1:9', 1, '2026-01-01 00:00:00')",
+        )
+        .bind(name)
+        .bind(name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let shared: SharedState = Arc::new(pool);
+    let engine = Arc::new(RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let app = crate::transport::http::dashboard_router(shared.clone(), app_state(&shared, engine));
+    let (status, body) = call_route(
+        &app,
+        "POST",
+        "/proxies/bulk_delete",
+        Some(r#"{"ids":["px-a' OR 1=1 --"]}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["deleted"], 0,
+        "request ids must be bound, never spliced into SQL"
+    );
+    let (status, body) = call_route(
+        &app,
+        "POST",
+        "/proxies/bulk_delete",
+        Some(r#"{"all":true}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["deleted"], 2);
 }
 #[tokio::test]
 async fn dashboard_access_needs_loopback_optin_or_token() {
@@ -142,6 +184,9 @@ async fn dashboard_access_needs_loopback_optin_or_token() {
         let mut builder = axum::http::Request::builder()
             .method(method)
             .uri(uri)
+            // Same-origin metadata a browser always attaches; without it the
+            // CSRF guard rejects state-changing calls before auth runs.
+            .header("sec-fetch-site", "same-origin")
             .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
                 ip, 5555,
             ))));
@@ -251,6 +296,7 @@ async fn dashboard_session_exchanges_the_token_for_a_cookie() {
             .method("POST")
             .uri("/session")
             .header("content-type", "application/json")
+            .header("sec-fetch-site", "same-origin")
             .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
                 ip, 6666,
             ))))

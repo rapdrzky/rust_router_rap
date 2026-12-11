@@ -1,9 +1,11 @@
 mod check;
 mod create;
 mod defaults;
+mod publish;
 mod read;
 mod secret;
 mod update;
+mod usage;
 
 use serde::Serialize;
 
@@ -12,10 +14,12 @@ pub use create::{
     ApiKeyInput, BulkKeyAction, bulk_api_keys, create_api_key_handler, delete_api_key,
 };
 pub use defaults::{get_key_defaults, put_key_defaults, read_key_defaults};
-pub use read::{KeyPaginationParams, key_usage_summary, list_api_keys};
+pub use publish::{BansosPublicInput, set_bansos_public};
+pub use read::{KeyPaginationParams, key_usage_summary, list_api_keys, load_key_full};
 pub use secret::{regenerate_api_key, reveal_api_key};
 pub use update::{Clearable, update_api_key};
 pub use update::{clearable_i64, clearable_string};
+pub use usage::{KeyUsageQuery, key_usage};
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct ApiKeyRow {
@@ -37,6 +41,8 @@ pub struct ApiKeyFull {
     pub providers: Vec<String>,
     pub models: Vec<String>,
     pub secret_class: String,
+    /// This key is the one the public `/bansos` page hands out.
+    pub bansos_public: bool,
     pub usage: KeyUsageSummary,
 }
 #[derive(Debug, Serialize, Default, Clone)]

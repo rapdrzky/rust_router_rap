@@ -209,7 +209,8 @@ CREATE TABLE IF NOT EXISTS usage_logs (
     reasoning_tokens INTEGER NOT NULL DEFAULT 0,
     cost_micro_usd INTEGER NOT NULL DEFAULT 0,
     usage_estimated INTEGER NOT NULL DEFAULT 0,
-    tag TEXT
+    tag TEXT,
+    attempts TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_usage_logs_tag ON usage_logs(tag);
 

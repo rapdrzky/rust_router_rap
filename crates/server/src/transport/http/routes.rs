@@ -23,8 +23,17 @@ pub fn landing_router(shared_pool: SharedState) -> Router<()> {
             get(|| async { crate::transport::http::serve_static_file("logs.html").await }),
         )
         .route(
-            "/login",
+            "/signin",
             get(|| async { crate::transport::http::serve_static_file("login-page.html").await }),
+        )
+        .route(
+            "/login",
+            get(|| async {
+                (
+                    axum::http::StatusCode::PERMANENT_REDIRECT,
+                    [(axum::http::header::LOCATION, "/signin")],
+                )
+            }),
         )
         .route(
             "/checkapikey",
@@ -79,8 +88,10 @@ pub fn dashboard_router(shared_pool: SharedState, app_state: proxy::AppState) ->
             axum::routing::delete(api::delete_api_key).put(api::update_api_key),
         )
         .route("/keys/{id}/check", post(api::check_api_key))
+        .route("/keys/{id}/usage", get(api::key_usage))
         .route("/keys/{id}/reveal", post(api::reveal_api_key))
         .route("/keys/{id}/regenerate", post(api::regenerate_api_key))
+        .route("/keys/{id}/bansos-public", put(api::set_bansos_public))
         .route("/providers", get(api::list_providers))
         .route("/providers/health", get(api::get_provider_health))
         .route("/providers/export", get(api::export_providers))
@@ -210,6 +221,9 @@ pub fn dashboard_router(shared_pool: SharedState, app_state: proxy::AppState) ->
             "/sync/settings",
             get(api::sync_get_settings).put(api::sync_put_settings),
         )
+        .route("/prices/import/preview", post(api::import_preview))
+        .route("/prices/import/apply", post(api::import_apply))
+        .route("/estimate", post(api::estimate))
         .merge(
             Router::new()
                 .route(
@@ -362,7 +376,9 @@ pub fn dashboard_router(shared_pool: SharedState, app_state: proxy::AppState) ->
                 .with_state(app_state),
         )
         .with_state(shared_pool.clone());
-    guarded(inner, shared_pool).layer(middleware::from_fn(api::sync_change_mw))
+    guarded(inner, shared_pool)
+        .layer(middleware::from_fn(api::sync_change_mw))
+        .fallback(crate::transport::http::pages::api_not_found)
 }
 
 pub fn guarded<S: Clone + Send + Sync + 'static>(

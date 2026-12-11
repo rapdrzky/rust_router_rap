@@ -329,3 +329,45 @@ pub async fn rotate_api_key(pool: &SqlitePool, id: String) -> Result<Option<Stri
     invalidate_key_cache().await;
     Ok(Some(secret))
 }
+/// `gateway_settings` row naming the bansos key the public `/bansos` page
+/// hands out. It stores the key id, never the secret, so a rotation is picked
+/// up without a second write.
+pub const BANSOS_PUBLIC_KEY_SETTING: &str = "bansos_public_key_id";
+/// The stored id only counts while that key still exists and is switched on,
+/// so deleting or disabling a key withdraws it from the public page.
+pub async fn published_bansos_key_id(pool: &SqlitePool) -> Option<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT s.value FROM gateway_settings s \
+         JOIN api_keys k ON k.id = s.value \
+         WHERE s.key = ? AND k.is_active = 1 \
+           AND (k.expires_at IS NULL OR k.expires_at = '' OR k.expires_at > ?)",
+    )
+    .bind(BANSOS_PUBLIC_KEY_SETTING)
+    .bind(crate::domain::time::now_wib())
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+}
+/// `None` withdraws the key from the public page.
+pub async fn set_published_bansos_key(
+    pool: &SqlitePool,
+    id: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    match id {
+        Some(id) => sqlx::query(
+            "INSERT INTO gateway_settings (key, value) VALUES (?, ?) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(BANSOS_PUBLIC_KEY_SETTING)
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ()),
+        None => sqlx::query("DELETE FROM gateway_settings WHERE key = ?")
+            .bind(BANSOS_PUBLIC_KEY_SETTING)
+            .execute(pool)
+            .await
+            .map(|_| ()),
+    }
+}

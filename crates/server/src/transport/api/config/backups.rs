@@ -48,6 +48,17 @@ fn apply_pending_restore_in_with_db(dir: &Path, live: &Path) {
     let tmp = live.with_file_name(format!("{live_name}.restoring"));
     let pre_restore = live.with_file_name(format!("{live_name}.pre-restore"));
     let _ = std::fs::remove_file(&tmp);
+    // Boot restores before `init_master_key` runs, so a node keyed by
+    // `RAPROUTER_MASTER_KEY` has no loaded key and no `secret.key` for
+    // `key_fingerprint` to fall back on. Only the env path is loaded here: it
+    // writes nothing, whereas loading a keyless node would generate a
+    // `secret.key` and make it refuse its keyless legacy snapshots.
+    if std::env::var("RAPROUTER_MASTER_KEY").is_ok_and(|raw| !raw.trim().is_empty())
+        && let Err(e) = crypto::secrets::init_master_key(dir)
+    {
+        tracing::error!("Staged restore refused: this node's master key is unusable: {e}");
+        return;
+    }
     if let Err(reason) = verify_backup_key(dir, &backups, &entry.name) {
         tracing::error!("Staged restore refused: {reason}");
         return;
@@ -149,14 +160,12 @@ fn verify_backup_key(dir: &Path, backups: &Path, name: &str) -> Result<(), Strin
         .map(|raw| hex::encode(Sha256::digest(raw)));
     let mismatch = || {
         format!(
-            "backup {name} was written with a different master key; copy that key to {} first",
-            dir.join("secret.key").display()
+            "backup {name} was written with a different master key; run this node on the key that wrote it (secret.key or RAPROUTER_MASTER_KEY)"
         )
     };
     let written_without_key = || {
         format!(
-            "backup {name} was written without a secret.key, but this node has {}; refusing to mix key material",
-            dir.join("secret.key").display()
+            "backup {name} was written without a master key, but this node has one; refusing to mix key material"
         )
     };
     match (live, manifest, legacy_fp) {
@@ -518,6 +527,60 @@ mod tests {
         );
         assert!(dir.join(PENDING_RESTORE_FILE).exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    const RESTORE_CHILD_DIR: &str = "RAPROUTER_RESTORE_CHILD_DIR";
+
+    #[tokio::test]
+    async fn restore_on_boot_checks_the_env_master_key() {
+        const CHILD: &str =
+            "transport::api::config::backups::tests::restore_on_boot_checks_the_env_master_key";
+        let env_key = [0x5a; 32];
+        if let Some(dir) = std::env::var_os(RESTORE_CHILD_DIR) {
+            let dir = std::path::PathBuf::from(dir);
+            let backups = dir.join(BACKUP_DIR);
+            std::fs::create_dir_all(&backups).unwrap();
+            let foreign = "data-2026-12-10T01-00-00.db";
+            let own = "data-2026-12-10T02-00-00.db";
+            write_snapshot(&backups.join(foreign)).await;
+            write_manifest(&dir, foreign, Some(&fingerprint(&[0x3c; 32])));
+            write_pending(&dir, foreign);
+
+            apply_pending_restore_in(&dir);
+
+            assert!(
+                !dir.join("data.db").exists(),
+                "a snapshot written under another key must be refused on an env-keyed node"
+            );
+            assert!(dir.join(PENDING_RESTORE_FILE).exists());
+
+            write_snapshot(&backups.join(own)).await;
+            write_manifest(&dir, own, Some(&fingerprint(&env_key)));
+            write_pending(&dir, own);
+
+            apply_pending_restore_in(&dir);
+
+            assert_eq!(
+                rows(&dir.join("data.db")).await,
+                1,
+                "a snapshot written under this node's env key must be restored at boot"
+            );
+            assert!(!dir.join(PENDING_RESTORE_FILE).exists());
+            assert!(
+                !dir.join("secret.key").exists(),
+                "an env-keyed node must not gain a secret.key from a restore"
+            );
+            return;
+        }
+
+        let dir = temp_dir("env-key");
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CHILD, "--test-threads=1"])
+            .env(RESTORE_CHILD_DIR, &dir)
+            .env("RAPROUTER_MASTER_KEY", hex::encode(env_key))
+            .status();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(result.unwrap().success(), "child regression test failed");
     }
 
     #[tokio::test]

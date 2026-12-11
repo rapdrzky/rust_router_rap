@@ -1,0 +1,148 @@
+/* Standalone 404 page. No JavaScript, no shared bundle: the server can serve
+   this straight from the static directory when a path matches nothing. */
+
+:root {
+  --bg: #0c0809;
+  --fg: #f5ebe6;
+  --accent: #e0242e;
+  --panel: #140e10;
+  --line: rgb(245 235 230 / 0.13);
+  --line-strong: rgb(245 235 230 / 0.28);
+  --muted: rgb(245 235 230 / 0.72);
+  --sans: 'Geist', 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Space Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --radius: 14px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { background: var(--bg); }
+
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px clamp(16px, 4vw, 40px) 22px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: var(--mono); }
+
+/* Header: brand on the left, the same three public destinations on the right. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--fg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.brand img { display: block; width: 26px; height: 26px; }
+
+.nav { display: flex; align-items: center; gap: 4px; }
+
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav a:hover,
+.nav a:focus-visible { background: rgb(245 235 230 / 0.06); color: var(--fg); }
+
+/* The card owns the leftover space so short and tall viewports both settle
+   the footer on the last pixel. */
+main.panel {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: clamp(26px, 6vw, 44px);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 22px 60px rgb(0 0 0 / 0.5);
+}
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h1 {
+  font-size: clamp(3.4rem, 12vw, 5.4rem);
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+  color: var(--accent);
+}
+
+.lede { font-size: clamp(1rem, 2.4vw, 1.15rem); color: var(--fg); }
+
+.home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  margin-top: 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: rgb(224 36 46 / 0.14);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.home-link:hover,
+.home-link:focus-visible { background: rgb(224 36 46 / 0.26); border-color: var(--fg); }
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+@media (max-width: 420px) {
+  .head { align-items: flex-start; }
+  main.panel { align-items: stretch; }
+  .foot { flex-direction: column; align-items: flex-start; gap: 4px; }
+}

@@ -1,7 +1,7 @@
 use super::common::*;
 use crate::transport::api::{
     ApiKeyInput, create_api_key_handler, delete_api_key, list_api_keys, regenerate_api_key,
-    reveal_api_key,
+    reveal_api_key, set_bansos_public,
 };
 use axum::extract::Json;
 use axum::http::StatusCode;
@@ -602,5 +602,223 @@ async fn key_usage_summary_reports_the_real_numbers() {
             .starts_with("2026-10-21 03:15"),
         "last used is the newest row's timestamp: {:?}",
         usage["last_used"]
+    );
+}
+
+#[tokio::test]
+async fn only_an_active_bansos_key_can_be_put_on_the_bansos_page() {
+    let pool = test_db("bansos-publish").await;
+    let shared: SharedState = Arc::new(pool.clone());
+    for (name, class, active) in [
+        ("community", Some("bansos"), true),
+        ("paused", Some("bansos"), false),
+        ("private", None, true),
+    ] {
+        let (status, payload) = response_parts(create_api_key_handler(
+            axum::extract::State(shared.clone()),
+            engine::PeerIp(Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                127, 0, 0, 1,
+            )))),
+            Json(ApiKeyInput {
+                name: name.to_string(),
+                daily_quota: None,
+                expires_at: None,
+                token_limit: None,
+                rpm: None,
+                concurrency: None,
+                providers: vec![],
+                models: vec![],
+                secret_class: class.map(str::to_string),
+            }),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        if !active {
+            sqlx::query("UPDATE api_keys SET is_active = 0 WHERE name = ?")
+                .bind(name)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let _ = payload;
+    }
+    let id_of = |name: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT id FROM api_keys WHERE name = ?")
+                .bind(name)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let publish = |id: String, value: bool| {
+        let shared = shared.clone();
+        async move {
+            response_parts(set_bansos_public(
+                axum::extract::State(shared),
+                axum::extract::Path(id),
+                axum::Json(crate::transport::api::BansosPublicInput {
+                    bansos_public: value,
+                }),
+            ))
+            .await
+        }
+    };
+
+    let (status, body) = publish(id_of("private").await, true).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "key_not_bansos");
+
+    let (status, body) = publish(id_of("paused").await, true).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "key_not_active");
+    assert!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .is_none(),
+        "a rejected request must not publish anything"
+    );
+
+    let community = id_of("community").await;
+    let (status, body) = publish(community.clone(), true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["key"]["bansos_public"], true);
+    assert_eq!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .as_deref(),
+        Some(community.as_str())
+    );
+
+    let (_, list) = response_parts(list_api_keys(
+        axum::extract::State(shared.clone()),
+        axum::extract::Query(crate::transport::api::KeyPaginationParams {
+            limit: None,
+            offset: None,
+        }),
+    ))
+    .await;
+    let flagged: Vec<&str> = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["bansos_public"] == true)
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert_eq!(
+        flagged,
+        ["community"],
+        "exactly the published key is flagged"
+    );
+
+    // Withdrawing a key that is not the published one leaves the slot alone.
+    let (status, body) = publish(id_of("paused").await, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["updated"], false);
+    assert_eq!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .as_deref(),
+        Some(community.as_str()),
+        "withdrawing another key must keep the published one on the page"
+    );
+
+    let (status, body) = publish(community.clone(), false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["updated"], true);
+    assert!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .is_none(),
+        "unpublishing withdraws the key"
+    );
+
+    let (status, body) = publish("missing".to_string(), true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "key_not_found");
+}
+
+#[tokio::test]
+async fn publishing_replaces_the_previous_bansos_key() {
+    let pool = test_db("bansos-publish-replace").await;
+    let shared: SharedState = Arc::new(pool.clone());
+    let mut ids = Vec::new();
+    for name in ["first", "second"] {
+        let (status, _) = response_parts(create_api_key_handler(
+            axum::extract::State(shared.clone()),
+            engine::PeerIp(Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+                127, 0, 0, 1,
+            )))),
+            Json(ApiKeyInput {
+                name: name.to_string(),
+                daily_quota: None,
+                expires_at: None,
+                token_limit: None,
+                rpm: None,
+                concurrency: None,
+                providers: vec![],
+                models: vec![],
+                secret_class: Some("bansos".to_string()),
+            }),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        ids.push(
+            sqlx::query_scalar::<_, String>("SELECT id FROM api_keys WHERE name = ?")
+                .bind(name)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+        );
+    }
+    for id in &ids {
+        let (status, _) = response_parts(set_bansos_public(
+            axum::extract::State(shared.clone()),
+            axum::extract::Path(id.clone()),
+            axum::Json(crate::transport::api::BansosPublicInput {
+                bansos_public: true,
+            }),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert_eq!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .as_deref(),
+        Some(ids[1].as_str()),
+        "the page holds one key; the latest choice wins"
+    );
+}
+
+#[tokio::test]
+async fn a_user_session_cannot_publish_a_bansos_key() {
+    use tower::util::ServiceExt;
+    let pool = test_db("bansos-publish-role").await;
+    let shared: SharedState = Arc::new(pool.clone());
+    let engine = Arc::new(providers::router::RoutingEngine::new(shared.clone()));
+    engine.refresh_cache().await.unwrap();
+    let app = crate::transport::http::dashboard_router(shared.clone(), app_state(&shared, engine));
+    let token = engine::auth::create_session_token(&pool, None, None, "user", Some("k9".into()))
+        .await
+        .unwrap();
+    let cookie = format!("{}={}", engine::auth::DASHBOARD_COOKIE, token);
+    let _guard = crate::tests::ENV_LOCK.lock().await;
+    let req = axum::http::Request::builder()
+        .method("PUT")
+        .uri("/keys/k9/bansos-public")
+        .header("content-type", "application/json")
+        .header("sec-fetch-site", "same-origin")
+        .header(axum::http::header::COOKIE, cookie)
+        .body(axum::body::Body::from("{\"bansos_public\":true}"))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .is_none(),
+        "the rejected call must not publish anything"
     );
 }

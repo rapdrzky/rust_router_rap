@@ -100,12 +100,13 @@
 </script>
 
 <section class="wrap page">
-  <p class="badge">RAP ROUTER <span class="badge-sep" aria-hidden="true">•</span> CHECK FOR INSPECT</p>
+  <h1 class="page-title">Check <span class="accent">API Key</span></h1>
+  <p class="lede">Paste a Rap Router key to see its status, quota, rate limit, and allowed models.</p>
 
   <div class="inspector card">
     <form class="inspector-form" novalidate onsubmit={inspect}>
       <label class="field inspector-field">
-        <span>Paste to inspect</span>
+        <span>SECRET</span>
         <span class="inline-row">
           <input
             type="password"

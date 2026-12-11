@@ -78,6 +78,11 @@
   let pgPickModality = $state('');
   let pgIsSheet = $state(false);
   let pgBooting = $state(true);
+  let pgEstimate = $state<any>(null);
+  let pgEstimateLoading = $state(false);
+  let pgEstimateTimer: ReturnType<typeof setTimeout> | null = null;
+  let pgEstimateAbort: AbortController | null = null;
+  let pgEstimateKey = '';
 
   let pgLogEl = $state<HTMLElement | null>(null);
   let pgInputEl = $state<HTMLTextAreaElement | null>(null);
@@ -808,6 +813,87 @@
     }
     return msgs;
   }
+
+  // The estimate mirrors what would be sent now: session turns plus the draft
+  // still sitting in the composer.
+  function pgEstimateMessages(): any[] {
+    const msgs = pgRequestMessages();
+    const draft = pg.pgInput.trim();
+    if (draft) msgs.push({ role: 'user', content: draft });
+    return msgs;
+  }
+
+  function pgEstimateWanted(): boolean {
+    return !!(pg.pgTarget || '').trim() && pgEstimateMessages().length > 0;
+  }
+
+  function pgUsd(micro: unknown): string {
+    const m = Math.max(0, Math.round(Number(micro) || 0));
+    return '$' + Math.floor(m / 1_000_000) + '.' + String(m % 1_000_000).padStart(6, '0');
+  }
+
+  function pgEstimateBest(): number | null {
+    const opts: any[] = (pgEstimate && pgEstimate.options) || [];
+    let best: number | null = null;
+    for (const opt of opts) {
+      if (typeof opt.total_micro_usd !== 'number') continue;
+      if (best === null || opt.total_micro_usd < best) best = opt.total_micro_usd;
+    }
+    return best;
+  }
+
+  async function pgFetchEstimate(model: string, messages: any[], key: string) {
+    pgEstimateAbort?.abort();
+    const ac = new AbortController();
+    pgEstimateAbort = ac;
+    try {
+      const r = await fetch('/api/estimate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, messages }),
+        signal: ac.signal,
+      });
+      if (!r.ok || ac.signal.aborted) return;
+      const d = await r.json().catch(() => null);
+      if (!d || !d.data || ac.signal.aborted) return;
+      pgEstimate = d.data;
+      pgEstimateKey = key;
+    } catch {
+      /* best effort: a failed estimate never blocks sending */
+    } finally {
+      if (pgEstimateAbort === ac) {
+        pgEstimateAbort = null;
+        pgEstimateLoading = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    const model = (pg.pgTarget || '').trim();
+    const messages = pgEstimateMessages();
+    if (pg.pgSending || !model || !messages.length) {
+      if (pgEstimateTimer) {
+        clearTimeout(pgEstimateTimer);
+        pgEstimateTimer = null;
+      }
+      pgEstimateLoading = false;
+      if (!model || !messages.length) {
+        pgEstimate = null;
+        pgEstimateKey = '';
+      }
+      return;
+    }
+    const key = model + '\n' + JSON.stringify(messages);
+    if (key === pgEstimateKey) return;
+    if (pgEstimateTimer) clearTimeout(pgEstimateTimer);
+    pgEstimateAbort?.abort();
+    pgEstimateAbort = null;
+    pgEstimateLoading = true;
+    pgEstimateTimer = setTimeout(() => {
+      pgEstimateTimer = null;
+      void pgFetchEstimate(model, messages, key);
+    }, 400);
+  });
 
   function pgWireTurn(m: Turn): any {
     if (m.role === 'tool') {
@@ -1551,6 +1637,8 @@
 
   onDestroy(() => {
     window.removeEventListener('keydown', jumpKeyHandler);
+    if (pgEstimateTimer) clearTimeout(pgEstimateTimer);
+    pgEstimateAbort?.abort();
   });
 </script>
 
@@ -1958,6 +2046,44 @@
                     aria-label={'Remove ' + a.name} title="Remove">&#10005;</button>
                 </span>
               {/each}
+            </div>
+          {/if}
+          {#if pgEstimateWanted() || (pgEstimate && (pgEstimate.options || []).length)}
+            <div class="pg-estimate" class:is-loading={pgEstimateLoading} aria-live="polite">
+              <div class="pg-estimate-head">
+                <span class="ui-label-caps">Estimated cost</span>
+                {#if pgEstimate}
+                  <span class="pg-estimate-tokens">{formatNumber(pgEstimate.prompt_tokens || 0)} in · {formatNumber(pgEstimate.output_tokens || 0)} out</span>
+                {/if}
+                <span class="pg-estimate-note"
+                  title="Token counts are estimated locally and provider billing is authoritative, so the actual charge can differ.">estimate · actual billing is reported by the provider</span>
+              </div>
+              {#if pgEstimate && (pgEstimate.options || []).length}
+                <ul class="pg-estimate-list">
+                  {#each pgEstimate.options as opt (opt.provider_id + '/' + opt.model)}
+                    <li class="pg-estimate-row"
+                      class:is-best={typeof opt.total_micro_usd === 'number' && opt.total_micro_usd === pgEstimateBest()}>
+                      <span class="pg-estimate-model" title={opt.provider_name + '/' + opt.model}>
+                        <span class="pg-estimate-provider">{opt.provider_name}</span>
+                        <span class="pg-estimate-model-id">{opt.model}</span>
+                      </span>
+                      {#if opt.priced}
+                        <span class="pg-estimate-cost"
+                          title={'input ' + pgUsd(opt.input_micro_usd) + ' · output ' + pgUsd(opt.output_micro_usd)}>{pgUsd(opt.total_micro_usd)}</span>
+                      {:else}
+                        <span class="pg-estimate-cost is-none"
+                          title="No price card is active for this provider model">no price</span>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {:else if pgEstimateLoading}
+                <div class="pg-estimate-skel" role="status" aria-label="Estimating cost">
+                  <span class="skeleton skeleton-line-sm"></span>
+                </div>
+              {:else}
+                <p class="pg-estimate-empty">Cost estimate unavailable for this target.</p>
+              {/if}
             </div>
           {/if}
           <div class="pg-composer" class:is-busy={pg.pgSending}>

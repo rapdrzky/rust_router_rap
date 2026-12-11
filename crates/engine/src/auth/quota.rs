@@ -212,10 +212,21 @@ pub async fn token_total_used(pool: &SqlitePool, key_id: String) -> i64 {
     if let Some(&v) = guard.token_total.get(&key_id) {
         return v;
     }
+    // usage_daily outlives usage_logs, so it carries the lifetime total once
+    // retention prunes the raw rows. The usage writer commits a raw row and its
+    // rollup together, so a raw row counts only when its day has no rollup for
+    // the key: never rolled up, or older than the rollup retention.
     let sum: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM usage_logs \
-         WHERE key_id = ? AND provider_name != 'cache'",
+        "SELECT COALESCE(SUM(tokens), 0) FROM ( \
+         SELECT prompt_tokens + completion_tokens AS tokens FROM usage_daily \
+             WHERE key_id = ? AND provider_name != 'cache' \
+         UNION ALL \
+         SELECT prompt_tokens + completion_tokens FROM usage_logs AS l \
+             WHERE l.key_id = ? AND l.provider_name != 'cache' \
+               AND NOT EXISTS (SELECT 1 FROM usage_daily AS d \
+                               WHERE d.day = substr(l.timestamp, 1, 10) AND d.key_id = l.key_id))",
     )
+    .bind(&key_id)
     .bind(&key_id)
     .fetch_one(pool)
     .await

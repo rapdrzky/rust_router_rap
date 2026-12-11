@@ -6,6 +6,10 @@ use tokio::sync::mpsc::error::TrySendError;
 const USAGE_FLUSH_DEADLINE: std::time::Duration = std::time::Duration::from_millis(100);
 const USAGE_BATCH_ROWS: usize = 512;
 const USAGE_CHANNEL_CAP: usize = 16_384;
+/// Hard cap on rows a writer may hold while the database keeps refusing
+/// them. Without it a permanent failure grows the buffer with every batch
+/// until the process runs out of memory.
+const USAGE_BUFFER_MAX_ROWS: usize = 50_000;
 static ACCOUNTING_DROPPED: AtomicU64 = AtomicU64::new(0);
 static ACCOUNTING_DROP_WARNED: AtomicBool = AtomicBool::new(false);
 /// Usage rows dropped because the accounting channel was full. The request
@@ -14,7 +18,16 @@ pub fn accounting_dropped_total() -> u64 {
     ACCOUNTING_DROPPED.load(Ordering::Relaxed)
 }
 fn note_accounting_dropped() {
-    ACCOUNTING_DROPPED.fetch_add(1, Ordering::Relaxed);
+    note_accounting_dropped_n(1);
+}
+/// Counts `n` rows dropped at once. Shares the one-time warning with the
+/// single-row path so a full channel and an overflowing buffer are reported
+/// through the same signal.
+fn note_accounting_dropped_n(n: u64) {
+    if n == 0 {
+        return;
+    }
+    ACCOUNTING_DROPPED.fetch_add(n, Ordering::Relaxed);
     if !ACCOUNTING_DROP_WARNED.swap(true, Ordering::Relaxed) {
         tracing::warn!(
             "Accounting channel is full; dropping usage rows. \
@@ -56,8 +69,11 @@ pub struct UsageRow {
     pub is_stream: i64,
     pub client_region: Option<String>,
     pub tag: Option<String>,
+    /// Sanitized JSON array of provider attempts (`provider`, `outcome`,
+    /// `status`) so the logs page can explain a fallback chain.
+    pub attempts: Option<String>,
 }
-const USAGE_INSERT_SQL: &str = "INSERT INTO usage_logs (id, timestamp, model_requested, model_actual, provider_name, provider_id, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, latency_ms, ttft_ms, status_code, error_message, client_name, key_id, client_ip, user_ip, connection, is_stream, client_region, cost_micro_usd, usage_estimated, tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const USAGE_INSERT_SQL: &str = "INSERT INTO usage_logs (id, timestamp, model_requested, model_actual, provider_name, provider_id, prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, latency_ms, ttft_ms, status_code, error_message, client_name, key_id, client_ip, user_ip, connection, is_stream, client_region, cost_micro_usd, usage_estimated, tag, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 fn bind_usage_row<'q>(
     row: &'q UsageRow,
 ) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
@@ -86,6 +102,7 @@ fn bind_usage_row<'q>(
         .bind(row.cost_micro_usd)
         .bind(row.usage_estimated)
         .bind(&row.tag)
+        .bind(&row.attempts)
 }
 enum UsageWriterMsg {
     Row(Box<UsageRow>),
@@ -143,6 +160,18 @@ fn usage_writer_for(pool: &engine::SharedState) -> UsageWriterSender {
     );
     tx
 }
+/// Drops the oldest buffered rows until at most `cap` remain and returns how
+/// many were discarded. Keeping the youngest rows means the freshest usage,
+/// cost, and their quota leases survive a long outage; the dropped rows
+/// release their leases through `QuotaLease::drop` like any shed row.
+fn trim_usage_buffer(buf: &mut Vec<UsageRow>, cap: usize) -> usize {
+    if buf.len() <= cap {
+        return 0;
+    }
+    let excess = buf.len() - cap;
+    buf.drain(..excess);
+    excess
+}
 async fn usage_flush_batch(pool: &sqlx::SqlitePool, buf: &mut Vec<UsageRow>) {
     if buf.is_empty() {
         return;
@@ -176,6 +205,16 @@ async fn usage_flush_batch(pool: &sqlx::SqlitePool, buf: &mut Vec<UsageRow>) {
             tracing::error!(
                 "usage batch still failing after {USAGE_RETRY_ATTEMPTS} attempts, {count} rows held in memory: {e}"
             );
+            // A permanently unavailable database must not grow this buffer
+            // without bound: keep the newest rows and shed the rest, counting
+            // them as dropped.
+            let dropped = trim_usage_buffer(buf, USAGE_BUFFER_MAX_ROWS);
+            if dropped > 0 {
+                note_accounting_dropped_n(dropped as u64);
+                tracing::error!(
+                    "usage buffer exceeded {USAGE_BUFFER_MAX_ROWS} rows, dropped {dropped} oldest rows"
+                );
+            }
         }
     }
 }
@@ -555,6 +594,7 @@ mod tests {
             is_stream: 0,
             client_region: None,
             tag: None,
+            attempts: None,
         }
     }
 
@@ -847,5 +887,54 @@ mod tests {
             .unwrap();
         assert_eq!(stored, 2, "ingest still works after the writer was closed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn attempts_json_is_bound_into_the_usage_row() {
+        let (dir, pool) = temp_pool("attempts").await;
+        let shared: engine::SharedState = Arc::new(pool.clone());
+        let mut row = sample_row("chain", "2026-01-01 00:00:00");
+        row.attempts = Some(
+            r#"[{"provider":"openai","outcome":"retryable","status":500},{"provider":"anthropic","outcome":"ok","status":200}]"#
+                .to_string(),
+        );
+        usage_ingest(&shared, row).await.unwrap();
+        usage_flush(&shared).await;
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT attempts FROM usage_logs WHERE id = 'chain'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let stored = stored.expect("attempts column must be populated");
+        let parsed: serde_json::Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(parsed.as_array().map(Vec::len), Some(2));
+        assert_eq!(parsed[0]["provider"], "openai");
+        assert_eq!(parsed[1]["outcome"], "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trim_usage_buffer_keeps_newest_rows_and_counts_drops() {
+        let mut buf = vec![
+            sample_row("oldest", "2026-01-01 00:00:00"),
+            sample_row("middle", "2026-01-01 00:01:00"),
+            sample_row("newest", "2026-01-01 00:02:00"),
+        ];
+        let before = accounting_dropped_total();
+        let dropped = trim_usage_buffer(&mut buf, 2);
+        note_accounting_dropped_n(dropped as u64);
+        assert_eq!(dropped, 1);
+        assert_eq!(buf.len(), 2);
+        assert_eq!(buf[0].id, "middle");
+        assert_eq!(buf[1].id, "newest");
+        // Other tests in this binary bump the global counter concurrently, so
+        // only the delta direction is asserted.
+        assert!(accounting_dropped_total() > before);
+        assert_eq!(
+            trim_usage_buffer(&mut buf, 2),
+            0,
+            "under the cap is a no-op"
+        );
+        assert_eq!(buf.len(), 2);
     }
 }

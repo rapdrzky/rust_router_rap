@@ -92,13 +92,13 @@ pub struct ProxyUpdate {
 }
 #[derive(Debug, Deserialize)]
 pub struct AssignInput {
-    pub provider_ids: Vec<i64>,
-    pub proxy_id: Option<i64>,
+    pub provider_ids: Vec<String>,
+    pub proxy_id: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct BulkDeleteInput {
     #[serde(default)]
-    pub ids: Vec<i64>,
+    pub ids: Vec<String>,
     pub all: Option<bool>,
 }
 fn normalize_proxy_url(raw: &str, require_https: bool) -> Result<String, String> {
@@ -504,7 +504,7 @@ pub async fn assign_providers(
         )
             .into_response();
     }
-    if let Some(pid) = input.proxy_id {
+    if let Some(pid) = input.proxy_id.as_deref() {
         let exists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM proxies WHERE id = ?")
             .bind(pid)
             .fetch_one(&*pool)
@@ -518,7 +518,7 @@ pub async fn assign_providers(
                 .into_response();
         }
     }
-    let mut assigned: Vec<i64> = Vec::new();
+    let mut assigned: Vec<String> = Vec::new();
     let mut failed: Vec<serde_json::Value> = Vec::new();
     for pid in &input.provider_ids {
         let exists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM providers WHERE id = ?")
@@ -531,12 +531,12 @@ pub async fn assign_providers(
             continue;
         }
         let r = sqlx::query("UPDATE providers SET proxy_id = ? WHERE id = ?")
-            .bind(input.proxy_id)
+            .bind(input.proxy_id.as_deref())
             .bind(pid)
             .execute(&*pool)
             .await;
         match r {
-            Ok(_) => assigned.push(*pid),
+            Ok(_) => assigned.push(pid.clone()),
             Err(e) => failed.push(json!({ "provider_id": pid, "error": e.to_string() })),
         }
     }
@@ -566,8 +566,8 @@ pub async fn bulk_delete_proxies(
         )
             .into_response();
     }
-    let targets: Vec<i64> = if input.all == Some(true) {
-        sqlx::query_as::<_, (i64,)>("SELECT id FROM proxies")
+    let targets: Vec<String> = if input.all == Some(true) {
+        sqlx::query_as::<_, (String,)>("SELECT id FROM proxies")
             .fetch_all(&*pool)
             .await
             .map(|rows| rows.into_iter().map(|r| r.0).collect())
@@ -594,17 +594,12 @@ pub async fn bulk_delete_proxies(
         .await
         .map(|r| r.rows_affected())
         .unwrap_or(0);
-    let in_list = targets
-        .iter()
-        .map(|i| i.to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    match sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM proxies WHERE id IN ({in_list})"
-    )))
-    .execute(&*pool)
-    .await
-    {
+    let delete_sql = format!("DELETE FROM proxies WHERE id IN ({placeholders})");
+    let mut delete_q = sqlx::query(sqlx::AssertSqlSafe(delete_sql));
+    for id in &targets {
+        delete_q = delete_q.bind(id);
+    }
+    match delete_q.execute(&*pool).await {
         Ok(r) => {
             if r.rows_affected() > 0 {
                 refresh_routing(&state, "proxy bulk delete").await;

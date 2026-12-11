@@ -203,6 +203,130 @@ mod unit {
         let _p2 = init_db(&path_s).await.unwrap();
         let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
     }
+    async fn column_names(pool: &SqlitePool, table: &str) -> Vec<String> {
+        sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+            .bind(table)
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+    #[tokio::test]
+    async fn legacy_db_generic_convergence_adds_missing_columns() {
+        let (db_path, raw) = temp_db("legacy-generic").await;
+        sqlx::raw_sql(
+            r#"CREATE TABLE providers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                type TEXT NOT NULL,
+                api_key TEXT NOT NULL,
+                base_url TEXT,
+                priority_weight INTEGER DEFAULT 1,
+                is_active BOOLEAN DEFAULT 1,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE oauth_connections (
+                id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                name TEXT NOT NULL,
+                email TEXT,
+                project_id TEXT,
+                access_token TEXT NOT NULL,
+                refresh_token TEXT,
+                id_token TEXT,
+                expires_at DATETIME,
+                is_active BOOLEAN DEFAULT 1,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE oauth_pending (
+                id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                device_code TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );"#,
+        )
+        .execute(&raw)
+        .await
+        .unwrap();
+        let path = db_path.to_str().unwrap().to_string();
+        let pool = init_db(&path).await.unwrap();
+
+        let providers = column_names(&pool, "providers").await;
+        assert!(providers.iter().any(|n| n == "proxy_id"));
+        assert!(providers.iter().any(|n| n == "system_prompt"));
+
+        let connections = column_names(&pool, "oauth_connections").await;
+        assert!(
+            connections.iter().any(|n| n == "tokens_json"),
+            "tokens_json missing: {connections:?}"
+        );
+        assert!(connections.iter().any(|n| n == "refreshed_at"));
+
+        let pending = column_names(&pool, "oauth_pending").await;
+        for col in ["session_hash", "tokens_json", "status", "state"] {
+            assert!(
+                pending.iter().any(|n| n == col),
+                "{col} missing: {pending:?}"
+            );
+        }
+        // NOT NULL DEFAULT columns added by the generic pass take their default.
+        sqlx::query(
+            "INSERT INTO oauth_pending (id, provider, device_code, session_hash) \
+             VALUES ('p1', 'claude', 'dev', 'hash')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (status,): (String,) =
+            sqlx::query_as("SELECT status FROM oauth_pending WHERE id = 'p1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "pending");
+        let default: Option<String> = sqlx::query_scalar(
+            "SELECT dflt_value FROM pragma_table_info('oauth_connections') WHERE name = 'tokens_json'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(default.as_deref(), Some("'{}'"));
+
+        pool.close().await;
+        let again = init_db(&path).await.unwrap();
+        let repending = column_names(&again, "oauth_pending").await;
+        assert_eq!(
+            repending.iter().filter(|n| *n == "session_hash").count(),
+            1,
+            "re-init must be idempotent: {repending:?}"
+        );
+        again.close().await;
+        let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
+    }
+    #[test]
+    fn schema_parser_honors_commas_in_types_and_skips_constraints() {
+        let tables = super::super::schema::schema_tables(
+            r#"CREATE TABLE IF NOT EXISTS orders (
+                id INTEGER PRIMARY KEY,
+                amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+                label TEXT DEFAULT 'a,b(c)',
+                PRIMARY KEY (id),
+                UNIQUE(label),
+                CHECK (amount >= 0),
+                FOREIGN KEY (id) REFERENCES other(id)
+            );"#,
+        );
+        assert_eq!(tables.len(), 1, "parser lost the table");
+        let (name, columns) = &tables[0];
+        assert_eq!(name, "orders");
+        let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["id", "amount", "label"]);
+        let amount = columns.iter().find(|c| c.name == "amount").unwrap();
+        assert_eq!(amount.sql, "amount DECIMAL(10,2) NOT NULL DEFAULT 0");
+        assert!(amount.alterable);
+        let label = columns.iter().find(|c| c.name == "label").unwrap();
+        assert_eq!(label.sql, "label TEXT DEFAULT 'a,b(c)'");
+        let id = columns.iter().find(|c| c.name == "id").unwrap();
+        assert!(!id.alterable, "PRIMARY KEY column cannot be altered in");
+    }
     #[tokio::test]
     async fn eviction_reclaims_to_per_key_cap_by_lru() {
         let (_db_path, pool) = temp_db("evict").await;

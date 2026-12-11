@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { request, unwrap, providers as providersClient, providerModels as providerModelsClient, catalog as catalogClient, oauth as oauthClient, misc as miscClient } from '../../lib/api';
   import { showToast, copyText, modalFocus } from '../../lib/ui.svelte.ts';
+  import { captureFocus, restoreFocus } from '../../lib/focus';
   import { showConfirm } from '../../lib/confirm.svelte.ts';
   import { number as numFmt, date as formatDate } from '../../lib/format';
   import { dash, providersState, modelsState, proxiesState, refreshAllModels } from '../../lib/dash.svelte.ts';
@@ -95,6 +96,8 @@
     custom_headers: [] as { name: string; value: string }[],
   });
   let providerStateFilter = $state('all');
+  let providerSearch = $state('');
+  let providerTestResult = $state<Record<string, { ok: boolean; latency_ms: number | null }>>({});
   let modelTesting = $state<Record<string, boolean>>({});
   let modelToggling = $state<Record<string, boolean>>({});
   let catalogResetting = $state<Record<string, boolean>>({});
@@ -103,6 +106,14 @@
   let providerToggling = $state<string | number | null>(null);
   let newKeyInput = $state('');
   let addingSecret = $state(false);
+  let providerModalTrigger: HTMLElement | null = null;
+  let addProviderTrigger: HTMLElement | null = null;
+  let editProviderTrigger: HTMLElement | null = null;
+  let oauthDetailTrigger: HTMLElement | null = null;
+  let connectionTrigger: HTMLElement | null = null;
+  let addSecretTrigger: HTMLElement | null = null;
+  let catalogCloneTrigger: HTMLElement | null = null;
+  let catalogEditTrigger: HTMLElement | null = null;
   let keyDeleting = $state<string | null>(null);
   let keyUpdating = $state<string | null>(null);
   let addingModel = $state<string | number | null>(null);
@@ -157,14 +168,59 @@
   // --------------------------------------------------- provider list helpers --
 
 
+  const PROVIDER_STATUSES = ['all', 'live', 'untested', 'invalid', 'paused'] as const;
+
+  function setProviderStateFilter(next: string) {
+    providerStateFilter = next;
+    writeFilterUrl();
+  }
+
+  function setProviderSearch(next: string) {
+    providerSearch = next;
+    writeFilterUrl();
+  }
+
+  function resetProviderFilters() {
+    providerSearch = '';
+    providerStateFilter = 'all';
+    writeFilterUrl();
+  }
+
+  function providerFiltersActive(): boolean {
+    return providerSearch.trim() !== '' || providerStateFilter !== 'all';
+  }
+
+  function writeFilterUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const q = providerSearch.trim();
+    if (q) params.set('q', q.slice(0, 120));
+    else params.delete('q');
+    if (providerStateFilter !== 'all') params.set('status', providerStateFilter);
+    else params.delete('status');
+    const next = params.toString();
+    const search = next ? '?' + next : '';
+    if (search === window.location.search) return;
+    history.replaceState(history.state, '', window.location.pathname + search + window.location.hash);
+  }
+
+  function readFilterUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get('q') || '').slice(0, 120);
+    if (q) providerSearch = q;
+    const status = params.get('status');
+    if (status && (PROVIDER_STATUSES as readonly string[]).includes(status)) providerStateFilter = status;
+  }
+
   function filteredCustomProviders(): ProviderRow[] {
     const f = providerStateFilter;
-    const list = customProviderList();
-    if (f === 'live') return list.filter((p) => p.is_active !== false && p.is_valid === true);
-    if (f === 'paused') return list.filter((p) => p.is_active === false);
-    if (f === 'invalid') return list.filter((p) => p.is_valid === false);
-    if (f === 'untested') return list.filter((p) => p.is_valid !== true && p.is_valid !== false);
-    return list;
+    const q = providerSearch.trim().toLowerCase();
+    let list = customProviderList();
+    if (f === 'live') list = list.filter((p) => p.is_active !== false && p.is_valid === true);
+    else if (f === 'paused') list = list.filter((p) => p.is_active === false);
+    else if (f === 'invalid') list = list.filter((p) => p.is_valid === false);
+    else if (f === 'untested') list = list.filter((p) => p.is_valid !== true && p.is_valid !== false);
+    if (!q) return list;
+    return list.filter((p) => [p.name, p.provider_type || '', p.base_url || ''].join(' ').toLowerCase().includes(q));
   }
 
   function providerTone(p: ProviderRow): string {
@@ -271,16 +327,21 @@
   // --------------------------------------------------------- provider actions --
 
   function openProviderModal(p: ProviderRow) {
+    providerModalTrigger = captureFocus();
     providersState.providerModalId = p.id;
     providerModelSearch = '';
   }
 
   function closeProviderModal() {
+    if (providersState.providerModalId === null) return;
     providersState.providerModalId = null;
     providerModelSearch = '';
+    restoreFocus(providerModalTrigger);
+    providerModalTrigger = null;
   }
 
   function openAddProvider() {
+    addProviderTrigger = captureFocus();
     newProvider = { name: '', provider_type: 'auto', api_key: '', base_url: '' };
     fieldErrors.addName = '';
     providersState.showAddProvider = true;
@@ -290,12 +351,16 @@
     if (!providersState.showAddProvider) return;
     providersState.showAddProvider = false;
     fieldErrors.addName = '';
+    restoreFocus(addProviderTrigger);
+    addProviderTrigger = null;
   }
 
   function closeEditProvider() {
     if (!providersState.editingProvider) return;
     providersState.editingProvider = null;
     fieldErrors.editName = '';
+    restoreFocus(editProviderTrigger);
+    editProviderTrigger = null;
   }
 
   async function addProvider() {
@@ -327,6 +392,7 @@
   }
 
   function openEdit(p: ProviderRow) {
+    editProviderTrigger = providersState.providerModalId !== null ? providerModalTrigger : captureFocus();
     providersState.providerModalId = null;
     providersState.editingProvider = p;
     fieldErrors.editName = '';
@@ -418,6 +484,10 @@
     try {
       const d = await providersClient.test(String(id));
       const valid = d.valid === true;
+      providerTestResult = {
+        ...providerTestResult,
+        [String(id)]: { ok: valid, latency_ms: typeof d.latency_ms === 'number' ? d.latency_ms : null },
+      };
       const msg = valid
         ? d.message + ' (' + fmtLatency(d.latency_ms) + ')'
         : 'Invalid: ' + (d.message || 'HTTP ' + 400);
@@ -441,7 +511,12 @@
         dash.loading.testProvider = String(p.id);
         try {
           const r = await providersClient.test(String(p.id));
-          if (r.valid === true) validCount++;
+          const ok = r.valid === true;
+          if (ok) validCount++;
+          providerTestResult = {
+            ...providerTestResult,
+            [String(p.id)]: { ok, latency_ms: typeof r.latency_ms === 'number' ? r.latency_ms : null },
+          };
         } catch {
           /* ignore */
         }
@@ -568,7 +643,7 @@
       const n = d.added || 0;
       showToast('Added ' + n + ' keys', n ? 'success' : 'info');
       newKeyInput = '';
-      addingSecret = false;
+      closeAddSecret();
       await loadProviders();
     } catch (e) {
       showToast('Failed to add keys: ' + (e as Error).message, 'error');
@@ -816,6 +891,7 @@
   }
 
   function openCatalogClone(row: ModelRow, group: CatalogGroup) {
+    catalogCloneTrigger = captureFocus();
     const g = group || {};
     modelsState.catalogClone = {
       targetId: g.provider_id || row.provider_id,
@@ -829,7 +905,10 @@
   }
 
   function closeCatalogClone() {
+    if (!modelsState.catalogClone) return;
     modelsState.catalogClone = null;
+    restoreFocus(catalogCloneTrigger);
+    catalogCloneTrigger = null;
   }
 
   async function saveCatalogClone() {
@@ -858,6 +937,7 @@
   }
 
   function openCatalogEdit(row: ModelRow, group: CatalogGroup) {
+    catalogEditTrigger = captureFocus();
     const g = group || {};
     modelsState.catalogEdit = {
       targetId: g.provider_id || row.provider_id,
@@ -873,7 +953,10 @@
   }
 
   function closeCatalogEdit() {
+    if (!modelsState.catalogEdit) return;
     modelsState.catalogEdit = null;
+    restoreFocus(catalogEditTrigger);
+    catalogEditTrigger = null;
   }
 
   function catalogSaving(): boolean {
@@ -916,14 +999,18 @@
   }
 
   function openOAuthDetail(p: OAuthProvider) {
+    oauthDetailTrigger = captureFocus();
     providersState.oauthDetail = p;
     oauthDetailModels = [];
     loadOAuthSecretConfig(p.id);
   }
 
   function closeOAuthDetail() {
+    if (providersState.oauthDetail === null) return;
     providersState.oauthDetail = null;
     oauthDetailModels = [];
+    restoreFocus(oauthDetailTrigger);
+    oauthDetailTrigger = null;
   }
 
   async function loadOAuthSecretConfig(id: string) {
@@ -1159,6 +1246,7 @@
 
 
   function openConnection(p: ProviderRow) {
+    connectionTrigger = captureFocus();
     providersState.connectionProviderId = p.id;
     connectionChoice = connChoice(p);
   }
@@ -1167,6 +1255,20 @@
     if (providersState.connectionProviderId === null) return;
     providersState.connectionProviderId = null;
     connectionChoice = '';
+    restoreFocus(connectionTrigger);
+    connectionTrigger = null;
+  }
+
+  function openAddSecret() {
+    addSecretTrigger = captureFocus();
+    addingSecret = true;
+  }
+
+  function closeAddSecret() {
+    if (!addingSecret) return;
+    addingSecret = false;
+    restoreFocus(addSecretTrigger);
+    addSecretTrigger = null;
   }
 
   async function saveConnection(p: ProviderRow) {
@@ -1218,7 +1320,7 @@
     }
     if (addingSecret) {
       e.preventDefault();
-      addingSecret = false;
+      closeAddSecret();
       if (providersState.providerModalId !== null) closeProviderModal();
       return;
     }
@@ -1261,6 +1363,7 @@
   }
 
   onMount(() => {
+    readFilterUrl();
     window.addEventListener('keydown', onKeydown);
     window.addEventListener('pointerdown', onPointerDown);
     bootstrap();
@@ -1297,10 +1400,10 @@
       onclick={(e) => { if (e.target === e.currentTarget) closeAddProvider(); }}
       use:modalFocus={() => providersState.showAddProvider}>
       <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-      <form class="ui-modal prov-form-modal" role="dialog" aria-modal="true" aria-label="Add new provider"
+      <form class="ui-modal prov-form-modal" role="dialog" aria-modal="true" aria-labelledby="addProviderTitle"
         onsubmit={(e) => { e.preventDefault(); addProvider(); }}>
         <header class="ui-modal-head">
-          <div class="min-w-0"><h2 class="ui-modal-title">Add new provider</h2></div>
+          <div class="min-w-0"><h2 id="addProviderTitle" class="ui-modal-title">Add new provider</h2></div>
           <button type="button" onclick={closeAddProvider} class="ui-icon-btn" aria-label="Close">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
@@ -1338,14 +1441,14 @@
       onclick={(e) => { if (e.target === e.currentTarget) closeEditProvider(); }}
       use:modalFocus={() => providersState.editingProvider !== null}>
       <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-      <form class="ui-modal prov-form-modal" role="dialog" aria-modal="true" aria-label="Edit provider"
+      <form class="ui-modal prov-form-modal" role="dialog" aria-modal="true" aria-labelledby="editProviderTitle"
         onsubmit={(e) => { e.preventDefault(); saveEdit(); }}>
         <header class="ui-modal-head prov-modal-head">
           <div class="prov-av" class:prov-av-accent={editForm.is_active} class:prov-av-off={!editForm.is_active}>
             <span>{editForm.name ? editForm.name.charAt(0).toUpperCase() : 'P'}</span>
           </div>
           <div class="min-w-0 flex-1">
-            <h2 class="ui-modal-title truncate">{editForm.name || '-'}</h2>
+            <h2 id="editProviderTitle" class="ui-modal-title truncate">{editForm.name || '-'}</h2>
             <div class="ui-muted text-xs truncate mono-t prov-modal-sub"><span>{editForm.base_url || '(none)'}</span></div>
           </div>
           <button type="button" onclick={closeEditProvider} class="ui-icon-btn" aria-label="Close">
@@ -1578,14 +1681,28 @@
       <span class="ui-badge ui-badge-neutral ui-num">{customProviderList().length}</span>
       <span class="ui-toolbar-spacer"></span>
       <div class="ui-toolbar-group">
-        <div class="ui-seg" role="group" aria-label="Provider status filter">
-          <button type="button" aria-pressed={providerStateFilter === 'all'} onclick={() => (providerStateFilter = 'all')}>All</button>
-          <button type="button" aria-pressed={providerStateFilter === 'live'} onclick={() => (providerStateFilter = 'live')}>Active</button>
-          <button type="button" aria-pressed={providerStateFilter === 'untested'} onclick={() => (providerStateFilter = 'untested')}>Untested</button>
-          <button type="button" aria-pressed={providerStateFilter === 'invalid'} onclick={() => (providerStateFilter = 'invalid')}>Invalid</button>
-          <button type="button" aria-pressed={providerStateFilter === 'paused'} onclick={() => (providerStateFilter = 'paused')}>Paused</button>
+        <div class="ui-search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <input value={providerSearch} oninput={(e) => setProviderSearch(e.currentTarget.value)} type="text" class="ui-input" placeholder="Search name, type, endpoint" spellcheck="false" autocomplete="off" aria-label="Search providers">
         </div>
       </div>
+      <div class="ui-toolbar-group">
+        <div class="ui-seg" role="group" aria-label="Provider status filter">
+          <button type="button" aria-pressed={providerStateFilter === 'all'} onclick={() => setProviderStateFilter('all')}>All</button>
+          <button type="button" aria-pressed={providerStateFilter === 'live'} onclick={() => setProviderStateFilter('live')}>Active</button>
+          <button type="button" aria-pressed={providerStateFilter === 'untested'} onclick={() => setProviderStateFilter('untested')}>Untested</button>
+          <button type="button" aria-pressed={providerStateFilter === 'invalid'} onclick={() => setProviderStateFilter('invalid')}>Invalid</button>
+          <button type="button" aria-pressed={providerStateFilter === 'paused'} onclick={() => setProviderStateFilter('paused')}>Paused</button>
+        </div>
+      </div>
+      {#if providerFiltersActive()}
+        <div class="ui-toolbar-group">
+          <span class="ui-toolbar-title ui-num">{filteredCustomProviders().length} of {customProviderList().length}</span>
+          <button type="button" class="ui-btn ui-btn-ghost ui-btn-sm" onclick={resetProviderFilters} title="Clear search and status filter">
+            <span>Reset</span>
+          </button>
+        </div>
+      {/if}
       {#if customProviderList().length > 0}
         <span class="ui-toolbar-rule" aria-hidden="true"></span>
         <div class="ui-toolbar-group">
@@ -1670,6 +1787,15 @@
                 </div>
               {/if}
             </dl>
+            {#if providerTestResult[String(p.id)]}
+              {@const check = providerTestResult[String(p.id)]}
+              <p class="ui-help flex items-center gap-2" aria-live="polite">
+                <span class="ui-status {check.ok ? 'ui-status-ok' : 'ui-status-danger'}">{check.ok ? 'Check passed' : 'Check failed'}</span>
+                {#if check.latency_ms != null}
+                  <span class="ui-num">{fmtLatency(check.latency_ms)}</span>
+                {/if}
+              </p>
+            {/if}
             <div class="prov-card-foot">
               <button type="button" onclick={() => testProvider(p.id)} class="prov-row-act" class:is-loading={sameId(dash.loading.testProvider, p.id)} disabled={sameId(dash.loading.testProvider, p.id)} title="Send a test request to verify this provider">
                 <span>Check</span>
@@ -1718,9 +1844,9 @@
           <span class="state-empty-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
           </span>
-          <p class="state-empty-title">No providers with this status</p>
-          <p class="state-empty-text">All providers are in another state. Reset the filter to see them all.</p>
-          <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={() => (providerStateFilter = 'all')}>Show all</button>
+          <p class="state-empty-title">{providerSearch.trim() ? 'No providers match this search' : 'No providers with this status'}</p>
+          <p class="state-empty-text">Nothing matches the current search and status filter. Reset to see every provider.</p>
+          <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={resetProviderFilters}>Reset filters</button>
         </div>
       </div>
     {/if}
@@ -1817,7 +1943,7 @@
             <button type="button" onclick={() => openConnection(providerModalP)} class="ui-btn ui-btn-ghost ui-btn-sm pm-act-conn" title={'Egress: ' + providerConnection(providerModalP).label}>
               <span>Connection</span>
             </button>
-            <button type="button" onclick={() => (addingSecret = true)} class="ui-btn ui-btn-ghost ui-btn-sm pm-act-cred" title="Add an API key for this provider">
+            <button type="button" onclick={openAddSecret} class="ui-btn ui-btn-ghost ui-btn-sm pm-act-cred" title="Add an API key for this provider">
               <span>Credentials</span>
             </button>
             <button type="button" onclick={() => toggleProviderActive(providerModalP)} class="ui-btn ui-btn-ghost ui-btn-sm pm-act-pause" class:is-loading={sameId(providerToggling, providerModalP.id)} disabled={sameId(providerToggling, providerModalP.id)} title={providerModalP.is_active === false ? 'Resume provider' : 'Pause provider'}>
@@ -2041,19 +2167,19 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="fixed inset-0 z-modal-top flex items-center justify-center p-4 pm-backdrop bg-scrim"
-          onclick={(e) => { if (e.target === e.currentTarget) addingSecret = false; }}
+          onclick={(e) => { if (e.target === e.currentTarget) closeAddSecret(); }}
           use:modalFocus={() => addingSecret}>
-          <div class="bg-surface-2 rounded-xl w-full max-w-sm p-5 shadow-3" role="dialog" aria-modal="true" aria-label="Credentials">
+          <div class="bg-surface-2 rounded-xl w-full max-w-sm p-5 shadow-3" role="dialog" aria-modal="true" aria-labelledby="credentialsTitle">
             <div class="flex items-center justify-between mb-4">
-              <div class="ui-modal-title">Credentials</div>
-              <button type="button" class="ui-icon-btn" onclick={() => (addingSecret = false)} aria-label="Close">
+              <div id="credentialsTitle" class="ui-modal-title">Credentials</div>
+              <button type="button" class="ui-icon-btn" onclick={closeAddSecret} aria-label="Close">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
             </div>
             <form class="space-y-4" onsubmit={(e) => { e.preventDefault(); addProviderKey(providerModalP.id); }}>
               <textarea bind:value={newKeyInput} class="ui-textarea ui-mono w-full" rows="4" placeholder="rr_nokey_**********" aria-label="New rotation key"></textarea>
               <div class="flex justify-end gap-2">
-                <button type="button" onclick={() => (addingSecret = false)} class="ui-btn ui-btn-ghost">Cancel</button>
+                <button type="button" onclick={closeAddSecret} class="ui-btn ui-btn-ghost">Cancel</button>
                 <button type="submit" class="ui-btn ui-btn-primary" class:is-loading={sameId(dash.loading.addProviderKey, providerModalP.id)} disabled={sameId(dash.loading.addProviderKey, providerModalP.id)}>
                   <span>{sameId(dash.loading.addProviderKey, providerModalP.id) ? 'Adding…' : 'Add'}</span>
                 </button>
@@ -2071,10 +2197,10 @@
     <div class="ui-scrim ui-scrim-top" onclick={(e) => { if (e.target === e.currentTarget) closeCatalogClone(); }}
       use:modalFocus={() => modelsState.catalogClone !== null}>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-      <form class="ui-modal" role="dialog" aria-modal="true" aria-label="Clone model" onsubmit={(e) => { e.preventDefault(); saveCatalogClone(); }}>
+      <form class="ui-modal" role="dialog" aria-modal="true" aria-labelledby="cloneModelTitle" onsubmit={(e) => { e.preventDefault(); saveCatalogClone(); }}>
         <div class="ui-modal-head">
           <div class="min-w-0">
-            <div class="ui-modal-title">Clone model</div>
+            <div id="cloneModelTitle" class="ui-modal-title">Clone model</div>
             <div class="ui-muted text-xs truncate mono-t">{catalogClone.providerName + ' / ' + catalogClone.sourceModelId}</div>
           </div>
           <button type="button" onclick={closeCatalogClone} class="ui-icon-btn" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
@@ -2107,10 +2233,10 @@
     <div class="ui-scrim ui-scrim-top" onclick={(e) => { if (e.target === e.currentTarget) closeCatalogEdit(); }}
       use:modalFocus={() => modelsState.catalogEdit !== null}>
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
-      <form class="ui-modal" role="dialog" aria-modal="true" aria-label="Model settings" onsubmit={(e) => { e.preventDefault(); saveCatalogEdit(); }}>
+      <form class="ui-modal" role="dialog" aria-modal="true" aria-labelledby="modelSettingsTitle" onsubmit={(e) => { e.preventDefault(); saveCatalogEdit(); }}>
         <div class="ui-modal-head">
           <div class="min-w-0">
-            <div class="ui-modal-title">Model settings</div>
+            <div id="modelSettingsTitle" class="ui-modal-title">Model settings</div>
             <div class="ui-muted text-xs truncate mono-t">{catalogEdit.providerName + ' / ' + catalogEdit.modelId}</div>
           </div>
           <button type="button" onclick={closeCatalogEdit} class="ui-icon-btn" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>

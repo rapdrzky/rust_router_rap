@@ -339,9 +339,43 @@ pub async fn chat_completion(
 #[derive(Default)]
 struct StreamState {
     done: bool,
+    /// Set when the stream ends in an upstream failure. `stream_chat_completion`
+    /// turns this into an `Err`, which the proxy layer converts into a
+    /// structured `upstream_stream_error` frame plus `record_failure`.
+    error: Option<anyhow::Error>,
     has_tool: bool,
     tools: std::collections::HashMap<String, u64>,
     next_tool: u64,
+}
+
+fn truncate_utf8(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+
+/// Pull the code/message out of a `response.failed` or top-level `error` event.
+fn failure_detail(ev: &Value) -> String {
+    let code = ev["error"]["code"]
+        .as_str()
+        .or_else(|| ev["response"]["error"]["code"].as_str())
+        .or_else(|| ev["code"].as_str());
+    let message = ev["error"]["message"]
+        .as_str()
+        .or_else(|| ev["response"]["error"]["message"].as_str())
+        .or_else(|| ev["message"].as_str());
+    let detail = match (code, message) {
+        (Some(c), Some(m)) => format!("{m} (code: {c})"),
+        (Some(c), None) => format!("code: {c}"),
+        (None, Some(m)) => m.to_string(),
+        (None, None) => ev.to_string(),
+    };
+    truncate_utf8(&detail, 300)
 }
 
 fn event_key(ev: &Value) -> String {
@@ -447,9 +481,13 @@ fn stream_events(ev: &Value, model: &str, st: &mut StreamState) -> String {
                 output.push_str("data: [DONE]\n\n");
             }
         }
-        Some("response.failed") if !st.done => {
+        Some("response.failed") | Some("error") if !st.done => {
             st.done = true;
-            output.push_str("data: [DONE]\n\n");
+            let kind = ev["type"].as_str().unwrap_or("error");
+            st.error = Some(anyhow::anyhow!(
+                "codex upstream {kind}: {}",
+                failure_detail(ev)
+            ));
         }
         _ => {}
     }
@@ -480,14 +518,13 @@ pub async fn stream_chat_completion(
     let mut carry = String::new();
     let mut byte_carry = Vec::new();
     let mut state = StreamState::default();
-    let started = std::time::Instant::now();
     let probe = ctx.ttft.clone();
     let usage_probe = ctx.usage.clone();
     Ok(resp
         .bytes_stream()
         .map(move |chunk| -> Result<String, anyhow::Error> {
             let bytes = chunk?;
-            crate::providers::stamp_ttft(&probe, started);
+            crate::providers::stamp_ttft(&probe);
             let text = crate::providers::decode_utf8_chunk(&mut byte_carry, &bytes);
             let mut output = String::new();
             for data in crate::providers::drain_sse_data(&text, &mut carry) {
@@ -517,6 +554,9 @@ pub async fn stream_chat_completion(
                     );
                 }
                 output.push_str(&stream_events(&ev, &model, &mut state));
+            }
+            if let Some(err) = state.error.take() {
+                return Err(err);
             }
             Ok(output)
         })
@@ -661,6 +701,59 @@ mod tests {
             &mut state,
         );
         assert!(done.contains("\"finish_reason\":\"tool_calls\""), "{done}");
+    }
+    #[test]
+    fn failed_event_ends_stream_with_error_and_no_done() {
+        let mut state = StreamState::default();
+        let created = stream_events(&json!({ "type": "response.created" }), "m", &mut state);
+        assert!(created.is_empty(), "{created}");
+        let delta = stream_events(
+            &json!({ "type": "response.output_text.delta", "delta": "Hi" }),
+            "m",
+            &mut state,
+        );
+        assert!(delta.contains("\"content\":\"Hi\""), "{delta}");
+        let failed = stream_events(
+            &json!({
+                "type": "response.failed",
+                "response": {
+                    "status": "failed",
+                    "error": { "code": "server_error", "message": "upstream blew up" }
+                }
+            }),
+            "m",
+            &mut state,
+        );
+        assert!(failed.is_empty(), "{failed}");
+        assert!(!failed.contains("[DONE]"), "{failed}");
+        let err = state
+            .error
+            .take()
+            .expect("response.failed must set a stream error");
+        let text = err.to_string();
+        assert!(text.contains("server_error"), "{text}");
+        assert!(text.contains("upstream blew up"), "{text}");
+        // A later successful event must not resurrect the stream.
+        let after = stream_events(&json!({ "type": "response.completed" }), "m", &mut state);
+        assert!(after.is_empty(), "{after}");
+    }
+    #[test]
+    fn top_level_error_event_truncates_detail() {
+        let long = "x".repeat(400);
+        let mut state = StreamState::default();
+        let out = stream_events(
+            &json!({ "type": "error", "error": { "message": long } }),
+            "m",
+            &mut state,
+        );
+        assert!(out.is_empty(), "{out}");
+        let err = state
+            .error
+            .take()
+            .expect("error event must set a stream error");
+        let text = err.to_string();
+        assert!(text.starts_with("codex upstream error: "), "{text}");
+        assert!(text.len() <= 340, "{} bytes", text.len());
     }
     #[test]
     fn completed_event_usage_is_nested_under_response() {

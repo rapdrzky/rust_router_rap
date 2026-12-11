@@ -51,7 +51,7 @@
                 : 'That key was not accepted.');
         throw new Error(message);
       }
-      window.location.href = owner || body?.data?.role === 'admin' ? '/ringkasan' : '/user';
+      window.location.href = owner || body?.data?.role === 'admin' ? '/overview' : '/user';
     } catch (e) {
       hasErr = true;
       errMsg = (e as Error).message || 'Sign in failed.';
@@ -67,16 +67,11 @@
       <BrandMark />
     </div>
     <p class="badge">{mode === 'owner' ? 'OWNER ACCESS' : 'USER ACCESS'}</p>
-    <h1 class="auth-title">{mode === 'owner' ? 'Owner sign in' : 'Sign in to'}{' '}<span class="accent">Rap Router</span></h1>
-    <p class="auth-sub">
-      {mode === 'owner'
-        ? 'Use the admin password to open the operator dashboard.'
-        : 'Inspect usage and quotas with your Rap Router API key.'}
-    </p>
+    <h1 class="auth-title">Sign in <span class="accent">Rap Router</span></h1>
 
     <form class="auth-form" novalidate onsubmit={submit}>
       <label class="field">
-        <span>{mode === 'owner' ? 'Password' : 'API key'}</span>
+        <span>SECRET</span>
         <span class="pw-wrap">
           <input
             type={showPw ? 'text' : 'password'}
@@ -115,9 +110,8 @@
         {submitting ? 'Signing in…' : 'Sign In'}
       </button>
       <div class="auth-alt-row">
-        <span class="auth-alt-label">{mode === 'owner' ? 'Have an API key?' : 'Gateway owner?'}</span>
         <button type="button" class="auth-alt" onclick={switchMode}>
-          {mode === 'owner' ? 'User sign in' : 'Owner sign in'}
+          {mode === 'owner' ? 'Sign In for User Only' : 'Sign In for Owner Only'}
         </button>
       </div>
     </form>

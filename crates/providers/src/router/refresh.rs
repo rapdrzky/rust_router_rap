@@ -115,7 +115,7 @@ impl RoutingEngine {
         }
         *self.stores.breaker.rotation_rows.write().await = rotation_map;
         let tables = self.load_model_tables().await?;
-        let prices = self.load_prices().await;
+        let prices = self.load_prices().await?;
         let content_digest = prompt_footer_digest(&providers, &tables);
         let previous = self.stores.shadow.prompt_footer_digest.read().await.clone();
         let content_changed = previous
@@ -188,9 +188,9 @@ impl RoutingEngine {
         self.invalidate_cached_responses(&affected).await;
         Ok(())
     }
-    async fn load_prices(&self) -> HashMap<(String, String), Vec<(String, TokenPrices)>> {
+    async fn load_prices(&self) -> Result<HashMap<(String, String), Vec<(String, TokenPrices)>>> {
         let mut prices: HashMap<(String, String), Vec<(String, TokenPrices)>> = HashMap::new();
-        for entry in store::db::prices::list_prices(&self.pool, None, None).await {
+        for entry in store::db::prices::list_prices(&self.pool, None, None).await? {
             let card = TokenPrices::from(&entry);
             prices
                 .entry((entry.provider_id, entry.model_id))
@@ -200,7 +200,7 @@ impl RoutingEngine {
         for versions in prices.values_mut() {
             versions.sort_by(|a, b| a.0.cmp(&b.0));
         }
-        prices
+        Ok(prices)
     }
     async fn load_proxies(&self) -> Result<HashMap<String, EgressProxy>> {
         let rows = sqlx::query_as::<_, (String, String, String, String, Option<String>)>(

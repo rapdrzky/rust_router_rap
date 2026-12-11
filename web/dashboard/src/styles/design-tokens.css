@@ -38,9 +38,11 @@
   --radius-lg: 8px; --radius-xl: 10px; --radius-2xl: 12px; --radius-pill: 999px;
   --radius-control: 10px;
 
-  /* Controls */
-  --control-h-lg: 38px; --control-h: 34px; --control-h-md: 30px;
-  --control-h-sm: 26px; --control-h-xs: 22px;
+  /* Controls — one hit-height scale: sm 32, md 36, lg 44. --control-h is
+     the default (md) frame that .ui-btn, inputs and selects read; xs sizes
+     inline glyph buttons that sit inside a field, never a primary target. */
+  --control-h-sm: 32px; --control-h-md: 36px; --control-h: 36px;
+  --control-h-lg: 44px; --control-h-xs: 22px;
 
   /* Surfaces — kertas ivory, 1 (kanvas) paling gelap */
   --surface-0: rgb(var(--surface-0-rgb));
@@ -66,6 +68,15 @@
   --accent-press: rgb(var(--accent-press-rgb));
   --accent-soft: rgb(var(--accent-rgb) / var(--accent-soft-a));
   --on-accent: rgb(var(--on-accent-rgb));
+
+  /* Filled controls keep the landing crimson in both themes; only text and
+     rings follow the per-theme accent. White ink on #e0242e clears AA. */
+  --accent-fill-rgb: 224 36 46;
+  --accent-fill-hover-rgb: 212 29 39;
+  --accent-fill-press-rgb: 189 20 29;
+  --accent-fill: rgb(var(--accent-fill-rgb));
+  --accent-fill-hover: rgb(var(--accent-fill-hover-rgb));
+  --accent-fill-press: rgb(var(--accent-fill-press-rgb));
 
   /* Semantic */
   --ok: rgb(var(--ok-rgb));
@@ -243,5 +254,17 @@
     --shadow-1-a: 0.18; --shadow-2-a: 0.26; --shadow-3-a: 0.38;
     --shadow-float: 0 18px 44px rgb(0 0 0 / 0.55);
     --focus-ring-a: 0.45;
+  }
+}
+
+/* Coarse pointers: every control tier meets the 44 px touch contract, so a
+   page never needs to restate the measurement for its own buttons or fields.
+   The pointer media query (not viewport width) keeps hybrid laptops dense
+   until the touchscreen becomes the primary input. */
+@media (pointer: coarse) {
+  :root {
+    --control-h-xs: 44px;
+    --control-h-sm: 44px; --control-h-md: 44px; --control-h: 44px;
+    --control-h-lg: 44px;
   }
 }

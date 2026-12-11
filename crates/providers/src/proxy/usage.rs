@@ -27,6 +27,36 @@ pub(super) async fn mock_stream(
             }));
     Box::pin(stream)
 }
+/// One provider attempt in a fallback chain. Only these fields are persisted
+/// (and later published), never a raw upstream error message.
+#[derive(Clone, Debug)]
+pub(super) struct Attempt {
+    pub provider: String,
+    pub outcome: &'static str,
+    pub status: Option<u16>,
+}
+
+pub(super) type AttemptLog = std::sync::Arc<std::sync::Mutex<Vec<Attempt>>>;
+
+/// Renders the collected attempts as a sanitized JSON array.
+pub(super) fn attempts_json(log: &AttemptLog) -> Option<String> {
+    let list = log.lock().ok()?;
+    if list.is_empty() {
+        return None;
+    }
+    let items: Vec<serde_json::Value> = list
+        .iter()
+        .map(|attempt| {
+            json!({
+                "provider": attempt.provider,
+                "outcome": attempt.outcome,
+                "status": attempt.status,
+            })
+        })
+        .collect();
+    Some(serde_json::Value::Array(items).to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) struct UsageRecord {
     pub engine: std::sync::Arc<crate::router::RoutingEngine>,
@@ -49,6 +79,9 @@ pub(super) struct UsageRecord {
     pub connection: Option<String>,
     pub is_stream: bool,
     pub tag: Option<String>,
+    /// Sanitized JSON snapshot of the fallback chain, built with
+    /// [`attempts_json`]. `None` for cache hits and rows without attempts.
+    pub attempts: Option<String>,
 }
 pub(super) async fn log_usage(pool: &SharedState, rec: UsageRecord) -> Result<(), sqlx::Error> {
     let provider = rec.provider_name.as_str();
@@ -121,6 +154,7 @@ pub(super) async fn log_usage(pool: &SharedState, rec: UsageRecord) -> Result<()
         is_stream: rec.is_stream as i64,
         client_region: client_region.clone(),
         tag: rec.tag.clone(),
+        attempts: rec.attempts.clone(),
     };
     store::db::usage_ingest(pool, row).await?;
     if provider != "cache"

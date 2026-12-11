@@ -180,11 +180,17 @@ pub fn parse_completion_value(json_resp: Value) -> Result<ChatCompletionResponse
         .as_array()
         .map(|choices| choices.iter().filter_map(parse_choice).collect())
         .unwrap_or_default();
-    let pt = json_resp["usage"]["prompt_tokens"].as_u64().unwrap_or(0) as u32;
-    let ct = json_resp["usage"]["completion_tokens"]
-        .as_u64()
-        .unwrap_or(0) as u32;
-    let cached = crate::providers::cached_tokens_from_usage(&json_resp["usage"]) as u32;
+    let pt = u32::try_from(json_resp["usage"]["prompt_tokens"].as_u64().unwrap_or(0))
+        .unwrap_or(u32::MAX);
+    let ct = u32::try_from(
+        json_resp["usage"]["completion_tokens"]
+            .as_u64()
+            .unwrap_or(0),
+    )
+    .unwrap_or(u32::MAX);
+    let cached =
+        u32::try_from(crate::providers::cached_tokens_from_usage(&json_resp["usage"]).max(0))
+            .unwrap_or(u32::MAX);
     let mut usage_extra = json_resp["usage"].as_object().cloned().unwrap_or_default();
     for key in [
         "prompt_tokens",
@@ -207,7 +213,7 @@ pub fn parse_completion_value(json_resp: Value) -> Result<ChatCompletionResponse
         usage: Usage {
             prompt_tokens: pt,
             completion_tokens: ct,
-            total_tokens: pt + ct,
+            total_tokens: pt.saturating_add(ct),
             cached_tokens: cached,
             extra: usage_extra,
         },
@@ -259,7 +265,6 @@ pub async fn stream_chat_completion_at(
         ctx,
     )
     .await?;
-    let started = std::time::Instant::now();
     let probe = ctx.ttft.clone();
     let usage_probe = ctx.usage.clone();
     let client_wants_usage = req
@@ -274,7 +279,7 @@ pub async fn stream_chat_completion_at(
         .bytes_stream()
         .map(move |chunk| -> Result<String, anyhow::Error> {
             let bytes = chunk?;
-            super::stamp_ttft(&probe, started);
+            super::stamp_ttft(&probe);
             let text = super::decode_utf8_chunk(&mut byte_carry, &bytes);
             let mut output = String::new();
             for data in super::drain_sse_data(&text, &mut carry) {
@@ -338,6 +343,30 @@ mod tests {
             rendered["usage"]["prompt_tokens_details"]["cached_tokens"],
             2
         );
+    }
+    #[test]
+    fn oversize_upstream_token_counts_clamp_instead_of_truncating() {
+        let parsed = parse_completion_value(json!({
+            "id": "cmpl_1",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "m",
+            "choices": [
+                { "index": 0, "message": { "role": "assistant", "content": "one" },
+                  "finish_reason": "stop" }
+            ],
+            "usage": {
+                "prompt_tokens": 5_000_000_000u64,
+                "completion_tokens": u64::MAX,
+                "total_tokens": u64::MAX,
+                "prompt_tokens_details": { "cached_tokens": -3 }
+            }
+        }))
+        .unwrap();
+        assert_eq!(parsed.usage.prompt_tokens, u32::MAX);
+        assert_eq!(parsed.usage.completion_tokens, u32::MAX);
+        assert_eq!(parsed.usage.total_tokens, u32::MAX, "sum must saturate");
+        assert_eq!(parsed.usage.cached_tokens, 0);
     }
     #[test]
     fn request_body_strips_store_but_keeps_other_extra_fields() {

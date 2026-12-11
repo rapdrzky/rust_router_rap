@@ -111,7 +111,7 @@ pub async fn list_prices(
     pool: &SqlitePool,
     provider_id: Option<&str>,
     model_id: Option<&str>,
-) -> Vec<PriceEntry> {
+) -> Result<Vec<PriceEntry>, sqlx::Error> {
     let provider_id = provider_id.filter(|v| !v.is_empty());
     let model_id = model_id.filter(|v| !v.is_empty());
     let mut sql = String::from(
@@ -138,7 +138,7 @@ pub async fn list_prices(
     if let Some(model_id) = model_id {
         query = query.bind(model_id);
     }
-    query.fetch_all(pool).await.unwrap_or_default()
+    query.fetch_all(pool).await
 }
 
 /// Removes exactly one version. Returns `false` when no row matched.
@@ -290,7 +290,7 @@ mod tests {
         seed(&pool, "p1", "m2", "2026-02-01 00:00:00", 3_000_000).await;
         seed(&pool, "p2", "m1", "2026-03-01 00:00:00", 4_000_000).await;
 
-        let all = list_prices(&pool, None, None).await;
+        let all = list_prices(&pool, None, None).await.unwrap();
         assert_eq!(all.len(), 4);
         let p1m1: Vec<&PriceEntry> = all
             .iter()
@@ -300,19 +300,29 @@ mod tests {
         assert_eq!(p1m1[0].effective_from, "2026-06-01 00:00:00");
         assert_eq!(p1m1[1].effective_from, "2026-01-01 00:00:00");
 
-        let by_provider = list_prices(&pool, Some("p1"), None).await;
+        let by_provider = list_prices(&pool, Some("p1"), None).await.unwrap();
         assert_eq!(by_provider.len(), 3);
         assert!(by_provider.iter().all(|e| e.provider_id == "p1"));
 
-        let by_model = list_prices(&pool, None, Some("m1")).await;
+        let by_model = list_prices(&pool, None, Some("m1")).await.unwrap();
         assert_eq!(by_model.len(), 3);
         assert!(by_model.iter().all(|e| e.model_id == "m1"));
 
-        let exact = list_prices(&pool, Some("p1"), Some("m1")).await;
-        assert_eq!(exact.len(), 2);
-        assert!(list_prices(&pool, Some("nope"), None).await.is_empty());
         assert_eq!(
-            list_prices(&pool, Some(""), None).await.len(),
+            list_prices(&pool, Some("p1"), Some("m1"))
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            list_prices(&pool, Some("nope"), None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            list_prices(&pool, Some(""), None).await.unwrap().len(),
             4,
             "an empty filter lists everything"
         );
@@ -335,7 +345,7 @@ mod tests {
             "deleting the same version twice reports no match"
         );
 
-        let remaining = list_prices(&pool, Some("p1"), Some("m1")).await;
+        let remaining = list_prices(&pool, Some("p1"), Some("m1")).await.unwrap();
         assert_eq!(remaining.len(), 2);
         assert_eq!(remaining[0].effective_from, "2026-09-01 00:00:00");
         assert_eq!(remaining[1].effective_from, "2026-01-01 00:00:00");

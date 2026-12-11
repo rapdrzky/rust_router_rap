@@ -290,7 +290,7 @@
     try {
       const { data } = await auth.me();
       if (!data.signed_in) {
-        location.href = '/login';
+        location.href = '/signin';
         return null;
       }
       if (data.role !== 'user') {
@@ -299,7 +299,7 @@
       }
       return data;
     } catch {
-      location.href = '/login';
+      location.href = '/signin';
       return null;
     }
   }
@@ -453,7 +453,7 @@
       showToast('Sign out failed. Try again.', 'error');
       return;
     }
-    location.href = '/login';
+    location.href = '/signin';
   }
 
   function copyEndpoint() {
@@ -514,7 +514,7 @@
   });
 </script>
 
-<div class="flex-1 flex flex-col min-w-0 min-h-0">
+<div class="uv-portal flex-1 flex flex-col min-w-0 min-h-0">
   <a href="#main" class="skip-link">Skip to dashboard content</a>
   <header class="topbar shrink-0 items-center gap-2.5 px-3 bg-surface-2">
     <button

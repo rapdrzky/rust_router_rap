@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { request, unwrap } from '../../lib/api';
   import { showToast, copyText, modalFocus } from '../../lib/ui.svelte.ts';
+  import { captureFocus, restoreFocus } from '../../lib/focus';
   import { loadProviders, loadApiKeys, loadProxies } from '../../lib/dash.svelte.ts';
   import { number } from '../../lib/format';
 
@@ -133,12 +134,14 @@
   let resettingKey = $state<string | null>(null);
 
   let backupExportOpen = $state(false);
+  let backupExportTrigger: HTMLElement | null = null;
   let backupExportPassword = $state('');
   let backupExportConfirm = $state('');
   let backupExporting = $state(false);
   let backupExportError = $state<string | null>(null);
 
   let backupImportOpen = $state(false);
+  let backupImportTrigger: HTMLElement | null = null;
   let backupImportPassword = $state('');
   let backupImportFileName = $state('');
   let backupImportText = $state<string | null>(null);
@@ -247,6 +250,7 @@
   }
 
   function openBackupExport() {
+    backupExportTrigger = captureFocus();
     backupExportOpen = true;
     backupExportPassword = '';
     backupExportConfirm = '';
@@ -254,10 +258,13 @@
   }
 
   function closeBackupExport() {
+    if (!backupExportOpen) return;
     backupExportOpen = false;
     backupExportPassword = '';
     backupExportConfirm = '';
     backupExportError = null;
+    restoreFocus(backupExportTrigger);
+    backupExportTrigger = null;
   }
 
   async function runBackupExport() {
@@ -294,6 +301,7 @@
   }
 
   function openBackupImport() {
+    backupImportTrigger = captureFocus();
     backupImportOpen = true;
     backupImportPassword = '';
     backupImportFileName = '';
@@ -303,12 +311,15 @@
   }
 
   function closeBackupImport() {
+    if (!backupImportOpen) return;
     backupImportOpen = false;
     backupImportPassword = '';
     backupImportFileName = '';
     backupImportText = null;
     backupImportError = null;
     backupImportResult = null;
+    restoreFocus(backupImportTrigger);
+    backupImportTrigger = null;
   }
 
   function backupImportNewKeys(): { name: string; api_key: string }[] {

@@ -251,7 +251,10 @@ pub fn anthropic_to_openai_request(req: &AnthropicMessagesRequest) -> ChatComple
                 for block in blocks {
                     match block["type"].as_str() {
                         Some("tool_use") => {
-                            let arguments = block["input"].clone();
+                            let arguments = match &block["input"] {
+                                Value::Null => json!({}),
+                                input => input.clone(),
+                            };
                             tool_calls.push(json!({
                                 "id": block["id"],
                                 "type": "function",
@@ -507,6 +510,29 @@ mod tests {
             "get_weather"
         );
         assert_eq!(payload.stop.unwrap()[0], "END");
+    }
+    #[test]
+    fn anthropic_tool_use_without_input_serializes_empty_arguments() {
+        let req: AnthropicMessagesRequest = serde_json::from_value(json!({
+            "model": "m",
+            "max_tokens": 10,
+            "messages": [
+                { "role": "assistant", "content": [
+                    { "type": "tool_use", "id": "tu1", "name": "lookup" }
+                ]},
+                { "role": "assistant", "content": [
+                    { "type": "tool_use", "id": "tu2", "name": "lookup", "input": null }
+                ]}
+            ]
+        }))
+        .unwrap();
+        let payload = anthropic_to_openai_request(&req);
+        for (index, message) in payload.messages.iter().enumerate() {
+            let arguments = message.tool_calls.as_ref().unwrap()[0]["function"]["arguments"]
+                .as_str()
+                .unwrap();
+            assert_eq!(arguments, "{}", "message {index}");
+        }
     }
     #[test]
     fn anthropic_content_blocks_convert_images_tools_and_metadata() {

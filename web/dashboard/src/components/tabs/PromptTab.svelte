@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { request, unwrap } from '../../lib/api';
   import { showToast, modalFocus } from '../../lib/ui.svelte.ts';
+  import { captureFocus, restoreFocus } from '../../lib/focus';
   import { showConfirm } from '../../lib/confirm.svelte.ts';
   import { number } from '../../lib/format';
 
@@ -19,6 +20,7 @@
   let promptEditId = $state<string | null>(null);
   let promptForm = $state({ name: '', content: '', enabled: true });
   let promptFormOpen = $state(false);
+  let promptFormTrigger: HTMLElement | null = null;
   let promptDirty = $state(false);
   let promptQuery = $state('');
   let promptFilter = $state<'all' | 'enabled' | 'disabled'>('all');
@@ -65,6 +67,7 @@
   }
 
   function newPrompt() {
+    promptFormTrigger = captureFocus();
     promptEditId = null;
     promptForm = { name: '', content: '', enabled: true };
     promptDirty = false;
@@ -73,11 +76,21 @@
   }
 
   function editPrompt(p: PromptRow) {
+    promptFormTrigger = captureFocus();
     promptEditId = p.id;
     promptForm = { name: p.name || '', content: p.content || '', enabled: p.enabled !== false };
     promptDirty = false;
     promptError = null;
     promptFormOpen = true;
+  }
+
+  function closePromptForm() {
+    if (!promptFormOpen) return;
+    promptFormOpen = false;
+    promptEditId = null;
+    promptDirty = false;
+    restoreFocus(promptFormTrigger);
+    promptFormTrigger = null;
   }
 
   async function cancelPromptEdit() {
@@ -89,9 +102,7 @@
       );
       if (!ok) return;
     }
-    promptFormOpen = false;
-    promptEditId = null;
-    promptDirty = false;
+    closePromptForm();
   }
 
   async function savePrompt() {
@@ -112,9 +123,7 @@
         body,
       });
       showToast(promptEditId ? 'Prompt updated. Active on the next request' : 'Prompt saved. Active on the next request', 'success');
-      promptFormOpen = false;
-      promptEditId = null;
-      promptDirty = false;
+      closePromptForm();
       await loadPrompts();
     } catch (e) {
       promptError = 'Failed to save: ' + (e as Error).message;
@@ -184,9 +193,9 @@
       onkeydown={(e) => { if (e.key === 'Escape') void cancelPromptEdit(); }}
       use:modalFocus={() => promptFormOpen}
     >
-      <div class="ui-modal prompt-editor-modal" role="dialog" aria-modal="true" tabindex="-1" aria-label={promptEditId ? 'Edit prompt' : 'New prompt'}>
+      <div class="ui-modal prompt-editor-modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="promptFormTitle">
         <div class="ui-modal-head">
-          <h3 class="ui-modal-title">{promptEditId ? 'Edit prompt' : 'New prompt'}</h3>
+          <h3 id="promptFormTitle" class="ui-modal-title">{promptEditId ? 'Edit prompt' : 'New prompt'}</h3>
           <button type="button" class="ui-icon-btn" onclick={() => void cancelPromptEdit()} aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
         <div class="ui-modal-body">

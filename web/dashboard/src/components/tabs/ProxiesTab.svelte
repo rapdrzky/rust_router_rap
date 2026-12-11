@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { request } from '../../lib/api';
   import { showToast, copyText, modalFocus } from '../../lib/ui.svelte.ts';
+  import { captureFocus, restoreFocus } from '../../lib/focus';
   import { showConfirm } from '../../lib/confirm.svelte.ts';
   import { dash, proxiesState, loadProxies, loadProviders } from '../../lib/dash.svelte.ts';
 
@@ -41,6 +42,7 @@
   let edgePage = $state(1);
   const perPage = 5;
   let openMenu = $state<'' | 'forward' | 'edge'>('');
+  let addProxyTrigger: HTMLElement | null = null;
   let revealed = $state<Record<string, boolean>>({});
   let addProxyMode = $state<'single' | 'bulk'>('single');
   let relayMode = $state<'deploy' | 'existing'>('deploy');
@@ -199,6 +201,7 @@
   }
 
   function openAddProxy(kind = 'forward') {
+    addProxyTrigger = captureFocus();
     const selected = kind === 'forward' || isRelayKind(kind) ? kind : 'forward';
     newProxy = { name: '', url: '', kind: selected };
     relayForm = {
@@ -221,6 +224,8 @@
     relayForm.relay_token = '';
     proxiesState.relayShowToken = false;
     proxiesState.relayCode = null;
+    restoreFocus(addProxyTrigger);
+    addProxyTrigger = null;
   }
 
   function selectAddKind(kind: string) {

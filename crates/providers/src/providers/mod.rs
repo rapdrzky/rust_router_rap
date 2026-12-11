@@ -276,6 +276,9 @@ pub fn cached_tokens_from_usage(usage: &serde_json::Value) -> i64 {
         .or_else(|| usage["cache_read_input_tokens"].as_i64())
         .unwrap_or(0)
 }
+/// Retryable at the HTTP layer: a retry may succeed or the request should fail
+/// over to another provider. 429 is included so rate limiting triggers
+/// failover, but it is not a provider outage and must not open the breaker.
 pub fn is_retryable(status: u16) -> bool {
     matches!(status, 408 | 425 | 429 | 500 | 502 | 503 | 504)
 }
@@ -406,8 +409,9 @@ pub fn is_reserved_upstream_header(name: &str) -> bool {
 pub struct UpstreamCtx {
     pub timeout_secs: Option<u64>,
     pub headers: Vec<(String, String)>,
-    /// Set by the proxy layer on streaming requests; adapters stamp it with the
-    /// milliseconds from dispatch to the first upstream response byte.
+    /// Set by the proxy layer on streaming requests. `send_with_retry` records
+    /// when the request left this gateway; the adapter stamps the elapsed time
+    /// on the first upstream response byte.
     pub ttft: Option<crate::proxy::TtftProbe>,
     /// Set by the proxy layer on streaming requests; adapters that see a usage
     /// payload (Anthropic, Responses, Gemini) record it here so token accounting
@@ -432,12 +436,23 @@ pub fn record_usage(probe: &Option<UsageProbe>, tokens: UsageTokens) {
         *slot = Some(tokens);
     }
 }
-pub fn stamp_ttft(probe: &Option<crate::proxy::TtftProbe>, start: std::time::Instant) {
+pub fn stamp_ttft(probe: &Option<crate::proxy::TtftProbe>) {
+    use crate::proxy::TtftSample;
     if let Some(cell) = probe
         && let Ok(mut slot) = cell.lock()
-        && slot.is_none()
+        && let TtftSample::Dispatched(at) = *slot
     {
-        *slot = Some(start.elapsed().as_millis() as i64);
+        *slot = TtftSample::Done(at.elapsed().as_millis() as i64);
+    }
+}
+/// Record when an attempt left this gateway, so the first response byte can be
+/// measured against it.
+pub fn mark_dispatched(probe: &Option<crate::proxy::TtftProbe>) {
+    use crate::proxy::TtftSample;
+    if let Some(cell) = probe
+        && let Ok(mut slot) = cell.lock()
+    {
+        *slot = TtftSample::Dispatched(std::time::Instant::now());
     }
 }
 pub async fn send_with_retry(
@@ -472,8 +487,7 @@ pub async fn send_with_retry(
         for (name, value) in relay_headers {
             req = req.header(*name, value.as_str());
         }
-        // TTFT is the first *content* byte, so stamp only once the response
-        // stream yields data — a headers-only stamp reads ~0 ms.
+        mark_dispatched(&ctx.ttft);
         match req.send().await {
             Ok(resp) if resp.status().is_success() => return Ok(resp),
             Ok(resp) => {
@@ -577,7 +591,7 @@ pub async fn stream_chat_completion(
 mod tests {
     use super::{
         ProviderAdapterKind, cached_tokens_from_usage, capabilities_for, decode_utf8_chunk,
-        drain_sse_data, flush_sse_data, relay_rewrite,
+        drain_sse_data, flush_sse_data, is_retryable, relay_rewrite, upstream_status,
     };
     use engine::egress::{EgressProxy, ProxyKind};
     use serde_json::json;
@@ -798,5 +812,25 @@ mod tests {
     fn none_reported() {
         let u = json!({"prompt_tokens": 10});
         assert_eq!(cached_tokens_from_usage(&u), 0);
+    }
+    #[test]
+    fn retryable_statuses_include_rate_limits() {
+        for status in [408u16, 425, 429, 500, 502, 503, 504] {
+            assert!(is_retryable(status), "{status} must fail over");
+        }
+        for status in [400u16, 401, 403, 404, 422] {
+            assert!(!is_retryable(status), "{status} must surface");
+        }
+    }
+    #[test]
+    fn upstream_status_is_parsed_from_any_message_shape() {
+        assert_eq!(upstream_status("HTTP 429: slow down"), Some(429));
+        assert_eq!(
+            upstream_status("Zed POST /x failed: HTTP 503: overloaded"),
+            Some(503)
+        );
+        assert_eq!(upstream_status("cursor HTTP 400: bad model"), Some(400));
+        assert_eq!(upstream_status("transport error: reset"), None);
+        assert_eq!(upstream_status("HTTP: no digits"), None);
     }
 }

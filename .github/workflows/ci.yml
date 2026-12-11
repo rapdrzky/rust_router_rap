@@ -33,3 +33,22 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  # Opt-in: browsers are not installed by the other jobs, so this stays skipped
+  # rather than failing every push. Enable by removing `if: false`; the job
+  # already installs Chromium with its system dependencies.
+  e2e:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: bash e2e/run.sh

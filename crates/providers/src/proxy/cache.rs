@@ -144,6 +144,7 @@ pub(super) async fn serve_cached(
                 connection: None,
                 is_stream: is_sse,
                 tag,
+                attempts: None,
             },
         )
         .await;

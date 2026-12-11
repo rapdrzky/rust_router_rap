@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
   import { request, unwrap } from '../../lib/api';
-  import { statsState, calState, flowState, providersState, modelDisplayName } from '../../lib/dash.svelte.ts';
+  import { dash, statsState, calState, flowState, providersState, keysState, modelDisplayName } from '../../lib/dash.svelte.ts';
+  import { copyText } from '../../lib/ui.svelte.ts';
   import { number, ttft, date, dateTime, connName, usdMicro } from '../../lib/format';
   import type { Provider, ProviderModel } from '../../lib/types';
 
@@ -619,6 +620,59 @@
     return 'ok';
   }
 
+  // ------------------------------------------------------------ first run ---
+  // A fresh gateway is defined by traffic: stats have landed with an empty
+  // window, no live requests and no recent usage. Provider presence never
+  // hides the checklist; step 1 reads as done when an active upstream exists.
+  const ENDPOINT_PATH = '/v1/chat/completions';
+
+  function endpointUrl(): string {
+    return dash.baseEndpoint + '/chat/completions';
+  }
+  function providersKnown(): boolean {
+    return providersState.providerLoadError === '';
+  }
+  function hasActiveProvider(): boolean {
+    return providersState.providers.some((p) => p.is_active);
+  }
+  function providerDone(): boolean {
+    return providersKnown() && hasActiveProvider();
+  }
+  function firstRun(): boolean {
+    if (statsState.statsLoading || statsState.statsError) return false;
+    if (statsState.periodStats.requests > 0) return false;
+    if (statsState.recentUsages.length > 0) return false;
+    if (statsState.activeUsers.length > 0) return false;
+    return true;
+  }
+
+  // Key presence is unknown on a gateway that never served a request. Fetch
+  // the first page once when the checklist becomes visible; a populated
+  // keysState already answers the question. No polling.
+  let keyProbe = $state<'idle' | 'loading' | 'done'>('idle');
+  let keyExists = $state(false);
+  async function probeKeys() {
+    if (keyProbe !== 'idle') return;
+    keyProbe = 'loading';
+    try {
+      const rows = unwrap(await request('/api/keys?limit=1&offset=0'));
+      keyExists = Array.isArray(rows) && rows.length > 0;
+    } catch {
+      /* ignore */
+    } finally {
+      keyProbe = 'done';
+    }
+  }
+  function keyDone(): boolean {
+    return keysState.apiKeys.length > 0 || keyExists;
+  }
+  $effect(() => {
+    if (firstRun() && keysState.apiKeys.length === 0) void probeKeys();
+  });
+  function copyEndpoint() {
+    copyText(endpointUrl(), 'Endpoint');
+  }
+
   // -------------------------------------------------------------- lifecycle --
   onMount(() => {
     let ro: ResizeObserver | null = null;
@@ -806,6 +860,96 @@
     <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={retryStats}>Try again</button>
   </div>
   {/if}
+
+  {#if firstRun()}
+  <section class="ui-panel ov-firstrun" aria-labelledby="ov-firstrun-title">
+    <div class="ui-panel-body ov-firstrun-body">
+      <div class="ov-firstrun-intro">
+        <span class="ov-firstrun-kicker">First run</span>
+        <h2 id="ov-firstrun-title" class="ov-firstrun-title">Route your first request</h2>
+        <p class="ov-firstrun-lede">
+          This gateway has no traffic yet. Connect an upstream, mint a key, then send
+          one request to confirm the whole path works.
+        </p>
+      </div>
+
+      <ol class="ov-firstrun-steps">
+        <li class="ov-firstrun-step" class:is-done={providerDone()}>
+          {#if providerDone()}
+          <span class="ov-firstrun-num is-done" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
+          </span>
+          {:else}
+          <span class="ov-firstrun-num" aria-hidden="true">1</span>
+          {/if}
+          <div class="ov-firstrun-step-body">
+            <h3 class="ov-firstrun-step-title">
+              Add a provider
+              {#if providerDone()}<span class="ui-badge ui-badge-ok ov-firstrun-done">Done</span>{/if}
+            </h3>
+            <p class="ov-firstrun-step-text">
+              {#if providerDone()}A provider is connected. Review or edit it any time.
+              {:else}Connect an upstream account with at least one enabled model.{/if}
+            </p>
+            <button type="button" class="ui-btn ui-btn-sm" class:ui-btn-primary={!providerDone()}
+              class:ui-btn-secondary={providerDone()} onclick={() => dash.switchTab('providers')}>
+              {providerDone() ? 'Manage providers' : 'Add a provider'}
+            </button>
+          </div>
+        </li>
+        <li class="ov-firstrun-step" class:is-done={keyDone()}>
+          {#if keyDone()}
+          <span class="ov-firstrun-num is-done" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
+          </span>
+          {:else}
+          <span class="ov-firstrun-num" aria-hidden="true">2</span>
+          {/if}
+          <div class="ov-firstrun-step-body">
+            <h3 class="ov-firstrun-step-title">
+              Create an API key
+              {#if keyDone()}<span class="ui-badge ui-badge-ok ov-firstrun-done">Done</span>{/if}
+            </h3>
+            <p class="ov-firstrun-step-text">
+              {#if keyDone()}A key exists. Review or create another.
+              {:else}Issue a secret for the client that will call the gateway.{/if}
+            </p>
+            <button type="button" class="ui-btn ui-btn-sm" class:ui-btn-primary={!keyDone()}
+              class:ui-btn-secondary={keyDone()} onclick={() => dash.switchTab('apikeys')}>
+              {keyDone() ? 'Manage API keys' : 'Create an API key'}
+            </button>
+          </div>
+        </li>
+        <li class="ov-firstrun-step">
+          <span class="ov-firstrun-num" aria-hidden="true">3</span>
+          <div class="ov-firstrun-step-body">
+            <h3 class="ov-firstrun-step-title">Send a test request</h3>
+            <p class="ov-firstrun-step-text">Run one prompt from the Playground and watch it land here.</p>
+            <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={() => dash.switchTab('playground')}>
+              Send a test request
+            </button>
+          </div>
+        </li>
+      </ol>
+
+      <div class="ov-firstrun-endpoint">
+        <div class="ov-firstrun-endpoint-id">
+          <span class="ui-label-caps">Endpoint</span>
+          <a class="ov-firstrun-url" href={endpointUrl()} target="_blank" rel="noopener" title="Open the chat completions endpoint">
+            {ENDPOINT_PATH}
+          </a>
+        </div>
+        <button type="button" class="ui-btn ui-btn-secondary ui-btn-sm" onclick={copyEndpoint}
+          title="Copy the full endpoint URL to the clipboard">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          </svg>
+          Copy endpoint
+        </button>
+      </div>
+    </div>
+  </section>
+  {:else}
 
   <section class="ui-panel ov-kpi" aria-labelledby="ov-kpi-title" aria-busy={statsState.statsLoading}>
     <div class="ui-panel-head">
@@ -1103,4 +1247,5 @@
       </table>
     </div>
   </section>
+  {/if}
 </div>

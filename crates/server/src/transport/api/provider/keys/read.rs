@@ -5,6 +5,21 @@ use serde::Deserialize;
 use std::collections::HashMap;
 
 use super::{ApiKeyFull, ApiKeyRow, KeyUsageSummary};
+
+/// True when the stored secret can still be decrypted. A key sealed before
+/// reveal support, or under a master key that has since changed, cannot be
+/// shown to anyone.
+pub async fn secret_recoverable(pool: &SharedState, id: &str) -> bool {
+    let sealed =
+        sqlx::query_scalar::<_, Option<String>>("SELECT key_sealed FROM api_keys WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&**pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+    sealed.is_some_and(|s| crypto::secrets::open_in("api_keys.key_sealed", &s).is_ok())
+}
 pub async fn key_usage_summary(pool: &SharedState, key_id: String) -> KeyUsageSummary {
     let totals = sqlx::query_as::<_, (i64, i64, i64, i64, Option<String>, i64, f64)>(
         "SELECT COUNT(*), COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0), \
@@ -76,11 +91,15 @@ pub async fn load_key_full(pool: &SharedState, id: String) -> Option<ApiKeyFull>
         .ok()
         .flatten();
     let secret_class = resolve_key_class(key.key_prefix.as_deref(), sealed);
+    let bansos_public = engine::auth::published_bansos_key_id(pool)
+        .await
+        .is_some_and(|p| p == id);
     Some(ApiKeyFull {
         key,
         providers,
         models,
         secret_class,
+        bansos_public,
         usage,
     })
 }
@@ -177,6 +196,7 @@ pub async fn collect_api_keys(pool: &SharedState, limit: u64, offset: u64) -> Ve
         sealed_map.insert(id, sealed);
     }
     let last_clients = last_client_per_key(db, &placeholders, &ids).await;
+    let published = engine::auth::published_bansos_key_id(pool).await;
     rows.into_iter()
         .map(|row| {
             let id = row.id.clone();
@@ -188,6 +208,7 @@ pub async fn collect_api_keys(pool: &SharedState, limit: u64, offset: u64) -> Ve
                 usage.last_client_region = region.clone();
             }
             ApiKeyFull {
+                bansos_public: published.as_deref() == Some(id.as_str()),
                 key: row,
                 providers: provider_map.remove(&id).unwrap_or_default(),
                 models: model_map.remove(&id).unwrap_or_default(),

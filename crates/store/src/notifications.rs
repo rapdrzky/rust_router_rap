@@ -308,6 +308,8 @@ fn action_label(action: &str) -> &'static str {
         "api_key_enabled" => "API key enabled",
         "api_key_disabled" => "API key disabled",
         "api_key_updated" => "API key updated",
+        "api_key_bansos_published" => "API key put on bansos page",
+        "api_key_bansos_unpublished" => "API key taken off bansos page",
         "key_defaults_updated" => "API key defaults updated",
         "provider_deleted" => "Provider deleted",
         "provider_key_added" => "Provider key added",

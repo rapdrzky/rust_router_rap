@@ -1,7 +1,7 @@
 use crate::router::breaker::BreakerState;
 use engine::{config::ProviderConfig, egress::EgressProxy};
 use std::collections::{HashMap, HashSet};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 pub type PriceHistory = HashMap<(String, String), Vec<(String, engine::money::TokenPrices)>>;
 
@@ -127,6 +127,21 @@ impl ShadowStore {
     }
 }
 
+/// Weighted round-robin cursors keyed by bare model name. This is live
+/// scheduling state, not catalog data: refreshing the catalog must not reset
+/// it, and each process rotates independently.
+pub struct RotationStore {
+    pub cursors: Mutex<HashMap<String, u64>>,
+}
+
+impl RotationStore {
+    pub fn new() -> Self {
+        Self {
+            cursors: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
 pub struct EngineStores {
     pub catalog: CatalogStore,
     pub proxy: ProxyStore,
@@ -134,6 +149,7 @@ pub struct EngineStores {
     pub breaker: BreakerStore,
     pub prompt: PromptStore,
     pub shadow: ShadowStore,
+    pub rotation: RotationStore,
 }
 
 impl EngineStores {
@@ -145,6 +161,7 @@ impl EngineStores {
             breaker: BreakerStore::new(),
             prompt: PromptStore::new(),
             shadow: ShadowStore::new(),
+            rotation: RotationStore::new(),
         }
     }
 }

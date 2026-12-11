@@ -115,7 +115,7 @@ impl Drop for ActiveRequestGuard {
     }
 }
 pub(super) type CapturedUsage = Arc<tokio::sync::Mutex<Option<crate::providers::UsageTokens>>>;
-pub(super) type CapturedTtft = Arc<std::sync::Mutex<Option<i64>>>;
+pub(super) type CapturedTtft = Arc<std::sync::Mutex<super::TtftSample>>;
 pub(super) struct StreamLogGuard {
     pub(super) pool: SharedState,
     pub(super) model_req: String,
@@ -193,7 +193,7 @@ impl Drop for StreamLogGuard {
             (STATUS_CLIENT_ABORT, Some("client aborted"))
         };
         let latency = self.start.elapsed().as_millis() as i64;
-        let ttft_ms = self.ttft.lock().ok().and_then(|g| *g);
+        let ttft_ms = self.ttft.lock().ok().and_then(|g| super::ttft_ms(*g));
         let pool = self.pool.clone();
         let model_req = self.model_req.clone();
         let model_act = self.model_act.clone();
@@ -234,6 +234,7 @@ impl Drop for StreamLogGuard {
                         connection,
                         is_stream,
                         tag,
+                        attempts: None,
                     },
                 )
                 .await;

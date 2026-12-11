@@ -46,7 +46,6 @@
 </script>
 
 <section class="wrap page">
-  <p class="badge">RAP ROUTER <span class="badge-sep" aria-hidden="true">•</span> BANSOS</p>
   <h1 class="page-title"><span class="accent">Bansos</span> Daily.</h1>
   {#if error}
     <div class="alert" role="alert">
@@ -68,11 +67,11 @@
           <p class="empty-title">Not available yet</p>
           <p class="muted small">
             {#if data.reason === 'key_not_active'}
-              The owner-configured key is no longer active.
-            {:else if data.reason === 'not_published'}
-              {data.active_keys ?? 1} active bansos key exists, but the public key has not been published yet.
+              The published key can no longer be used. Check back later.
+            {:else if (data.active_keys ?? 0) > 0}
+              {data.active_keys} active bansos {(data.active_keys ?? 0) === 1 ? 'key exists' : 'keys exist'}, but the owner has not put one on this page yet.
             {:else}
-              No public bansos key has been published yet.
+              No bansos key is on this page right now. Check back later.
             {/if}
           </p>
         </div>

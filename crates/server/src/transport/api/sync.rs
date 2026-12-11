@@ -563,6 +563,11 @@ pub async fn sync_apply(
     };
     match apply_bundle(&pool, &payload).await {
         Ok(counts) => {
+            // The key cache outlives direct writes to api_keys, so a key revoked
+            // by the bundle would stay accepted for its TTL.
+            if counts.get("api_keys").is_some() {
+                engine::auth::invalidate().await;
+            }
             crate::transport::api::refresh_routing(&state, "sync apply").await;
             engine::domain::events::publish_board("all");
             store::logs::audit(

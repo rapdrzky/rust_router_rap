@@ -21,6 +21,14 @@
   --radius-pill: 999px;
   --control-h: 40px;
   --control-px: 18px;
+  /* One vertical rhythm for every content page: status, bansos, logs and
+     key check all start their h1 at the same offset. vh lets the padding
+     tighten on short viewports without any per-page special casing. */
+  --page-top: clamp(40px, 7vh, 64px);
+  --page-bottom: clamp(56px, 7vh, 96px);
+  /* Room reserved below scrollable main rows so the footer never covers the
+     last card on phones. Kept in one place so the two scroll pages match. */
+  --footer-clear: 100px;
   --display-size: clamp(2.3rem, 4.5vw, 3.6rem);
   --display-leading: 1.02;
   --display-tracking: -0.04em;
@@ -71,20 +79,62 @@ body.site:not([data-page="home"]) #app > main {
   flex: 1 0 auto;
 }
 
-/* Status is taller than the viewport at common desktop sizes. Keep the same
-   nav + footer frame as the other public pages and scroll only its main row,
-   so the footer stays visible instead of dropping below the fold. */
-body.site[data-page="status"] #app {
+/* Status and logs can outgrow the viewport. Keep the same nav + footer frame
+   as the other public pages and scroll only the main row, so the footer stays
+   visible instead of dropping below the fold. The page bloom reaches past the
+   row's right edge, so that axis is clipped rather than scrollable. */
+body.site:is([data-page="status"], [data-page="logs"]) #app {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
 }
-body.site[data-page="status"] #app > main {
+body.site:is([data-page="status"], [data-page="logs"]) #app > main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The scroll row ends above the footer, but phone browser chrome and the
+     home indicator eat into that last strip. Reserve a footer-sized gap plus
+     the safe area so the final card always clears both. */
+  padding-bottom: calc(var(--footer-clear) + env(safe-area-inset-bottom, 0px));
+}
+/* The page's own bottom pad already clears the footer on those rows; trim it
+   so the scroll end does not stack two full gaps. */
+body.site:is([data-page="status"], [data-page="logs"]) .page { padding-bottom: 24px; }
+
+/* Logs is a single-screen view: the page itself never scrolls. The card takes
+   whatever height is left between the toolbar and the footer, and only the
+   row area inside it scrolls, so the footer and the pager stay in place. */
+body.site[data-page="logs"] #app > main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+body.site[data-page="logs"] .page {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 20px;
+}
+body.site[data-page="logs"] .page > .toolbar { margin: 20px 0 16px; }
+body.site[data-page="logs"] .table-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body.site[data-page="logs"] .table-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
 }
+body.site[data-page="logs"] thead th { position: sticky; top: 0; z-index: 2; }
+body.site[data-page="logs"] .table-foot { flex: none; padding: 10px 18px; }
+
 
 /* Faint grid and a single ambient crimson wash: atmosphere, not decoration. */
 body.site::before,
@@ -321,7 +371,7 @@ p { text-wrap: pretty; }
 .hero .codecard { width: 100%; margin: 0; }
 .page {
   position: relative; isolation: isolate;
-  padding: 64px 0 96px;
+  padding: var(--page-top) 0 var(--page-bottom);
 }
 /* Same single bloom as the landing, moved behind the page header. */
 .page::before {
@@ -502,8 +552,42 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
   font-family: var(--mono); font-size: 13px; line-height: 1.75;
   color: var(--fg); tab-size: 4;
   scrollbar-width: thin; scrollbar-color: rgb(245 235 230 / 0.22) transparent;
+  --code-fade: 0px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--code-fade)), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--code-fade)), transparent 100%);
 }
 .codeblock code { font: inherit; color: inherit; }
+/* A mask marks the right edge while the code block still has columns to
+   reveal. The scroll-driven animation reads the block's own inline scroll
+   progress, so the fade is full at the start and gone at the last column;
+   with no overflow the timeline is inactive and the mask stays opaque. */
+@property --code-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+  .codeblock {
+    animation-name: code-edge-fade;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes code-edge-fade {
+  0%, 55% { --code-fade: 44px; }
+  100% { --code-fade: 0px; }
+}
+/* Engines without scroll-driven animations keep a static fade on phones,
+   where the code block almost always overflows. */
+@supports not (animation-timeline: scroll()) {
+  @media (max-width: 640px) {
+    .codeblock {
+      -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+      mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+    }
+  }
+}
 .hero .codeblock { font-size: 12px; line-height: 1.5; }
 .tok-key { font-weight: 700; color: var(--fg); }
 .tok-fn { font-weight: 700; color: var(--fg); }
@@ -601,9 +685,42 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .sub-name { flex: 1; min-width: 0; }
 .sub-state { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
+/* 30 day uptime strip: one thin column per day, states drawn from the same
+   green, crimson and muted values used elsewhere on the page. */
+.uptime-days { display: flex; gap: 2px; height: 10px; }
+.uptime-day {
+  display: block; flex: 1 1 0; min-width: 2px; height: 100%;
+  border-radius: 2px; background: rgb(245 235 230 / 0.14);
+}
+.uptime-day[data-state="up"] { background: rgb(34 160 86 / 0.7); }
+.uptime-day[data-state="down"] { background: rgb(224 36 46 / 0.85); }
+.uptime-day[data-state="unknown"] { background: rgb(245 235 230 / 0.2); }
+.uptime-legend {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px;
+  margin-top: 10px; list-style: none;
+  font-size: 11.5px; line-height: 1.4; color: var(--muted);
+}
+.uptime-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.uptime-legend .uptime-day {
+  flex: none; width: 10px; height: 10px; border-radius: 3px;
+}
+
+/* Gateway checks: same row rhythm as the uptime subsystems, with the state
+   word set in mono so latency values line up. */
+.checks { list-style: none; }
+.checks li {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 0; border-top: 1px solid var(--line); font-size: 13.5px;
+}
+.checks li:first-child { border-top: 0; padding-top: 0; }
+.check-name { flex: 1; min-width: 0; }
+.check-state { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.checks .dot[data-state="ok"] { background: #22a056; box-shadow: 0 0 0 3px rgb(34 160 86 / 0.16); }
+.checks .dot[data-state="degraded"] { background: #d68a16; box-shadow: 0 0 0 3px rgb(214 138 22 / 0.16); }
+.check-state[data-state="degraded"] { color: #f0b86a; }
 
 /* ---------------- logs ---------------- */
-.toolbar { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin: 30px 0 18px; }
+.toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
 .search { position: relative; flex: 1 1 280px; max-width: 420px; }
 .search .icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .search input {
@@ -692,8 +809,11 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 @media (max-width: 640px) {
   .chip-group { width: 100%; justify-content: space-between; }
   .chip { flex: 1; padding: 0 8px; }
-  .period { flex: 1 1 100%; }
+  /* Period and the pause button share the last row; the select takes the slack. */
+  .period { flex: 1 1 0; }
   .period select { width: 100%; }
+  /* The timestamp and model wrap so the status column stays in view. */
+  th:not(.num), td:not(.num) { white-space: normal; }
 }
 
 .alert {
@@ -708,8 +828,9 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 .table-card { padding: 0; }
 .table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .table-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
-/* Narrow screens cannot fit every column: fade the right edge to signal swipe. */
-@media (max-width: 1000px) {
+/* Between tablet and phone widths the table still scrolls: fade the right edge
+   to signal swipe. Phones get the card layout below instead. */
+@media (min-width: 641px) and (max-width: 1000px) {
   .table-scroll {
     -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
     mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
@@ -717,17 +838,28 @@ body[data-page="home"] .hero-title > span:nth-child(2) {
 }
 table { width: 100%; border-collapse: collapse; min-width: 880px; font-size: 13px; }
 th {
-  text-align: left; padding: 12px 14px;
+  text-align: left; padding: 7px 14px; white-space: nowrap;
   font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--muted); border-bottom: 1px solid var(--line);
   background: linear-gradient(180deg, #1b1416, #171214);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
-td { padding: 12px 14px; border-bottom: 1px solid rgb(245 235 230 / 0.07); vertical-align: middle; }
+td { padding: 11px 14px; border-bottom: 1px solid rgb(245 235 230 / 0.07); vertical-align: middle; white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
-tbody tr:hover { background: rgb(245 235 230 / 0.03); }
 th.num, td.num { text-align: right; white-space: nowrap; }
 td.time { color: var(--muted); }
+/* Rows that just arrived stay visible: a brief tint plus a short left rule. */
+tbody tr.is-new td, tbody tr.is-new:hover td { background: rgb(255 122 128 / 0.07); }
+tbody tr.is-new:hover td:first-child { box-shadow: inset 3px 0 0 #ff7a80; }
+tbody tr:hover { background: rgb(245 235 230 / 0.03); }
+@keyframes new-row-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+tbody tr.is-new { animation: new-row-in 420ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+tbody tr.is-new { animation: none; }
+}
 .status-cell { display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
 .status-cell.ok .dot { background: #22a056; box-shadow: 0 0 0 3px rgb(34 160 86 / 0.16); }
 .status-cell.warn .dot { background: #d68a16; box-shadow: 0 0 0 3px rgb(214 138 22 / 0.16); }
@@ -738,25 +870,60 @@ td.time { color: var(--muted); }
 .table-empty-hint { display: block; margin-top: 6px; font-size: 12px; color: rgb(245 235 230 / 0.45); }
 .table-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 14px 18px; border-top: 1px solid var(--line);
+  padding: 6px 18px; border-top: 1px solid var(--line);
 }
 .pager { display: flex; gap: 8px; }
+
+/* Phones: the table becomes a stack of labeled cards, so every column reads
+   without horizontal panning; the hidden thead labels move into data-label. */
+@media (max-width: 640px) {
+  .table-scroll { overflow-x: visible; overscroll-behavior-x: auto; }
+  table { display: block; min-width: 0; }
+  thead { display: none; }
+  tbody { display: block; padding: 12px; }
+  tbody tr {
+    display: block; margin: 0 0 10px; padding: 10px 14px;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: #171214;
+  }
+  tbody tr:last-child { margin-bottom: 0; }
+  td {
+    display: block; padding: 6px 0;
+    border-bottom: 1px solid rgb(245 235 230 / 0.06);
+    text-align: right; white-space: normal;
+  }
+  td:last-child { padding-bottom: 0; border-bottom: 0; }
+  td::before {
+    content: attr(data-label); float: left; margin-right: 12px;
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  /* Empty and loading rows: one full-width, centered cell, no card chrome. */
+  tbody tr:has(> td.table-empty) { margin: 0; padding: 0; border: 0; background: none; }
+  td.table-empty { padding: 44px 16px; border: 0; text-align: center; }
+  td.table-empty::before { content: none; }
+}
 
 /* ---------------- auth and inspector ---------------- */
 /* Login is a short, single-card page: give it the same frame as home so the
    footer pins to the viewport instead of dropping below the fold. */
-body[data-page="login"] #app {
+body[data-page="login"] #app,
+body[data-page="keycheck"] #app {
   height: 100dvh;
   min-height: 0;
   display: grid;
   grid-template-rows: auto 1fr auto;
 }
-body[data-page="login"] #app > main { min-height: 0; display: grid; }
+body[data-page="login"] #app > main,
+body[data-page="keycheck"] #app > main { min-height: 0; display: grid; }
 body[data-page="login"] .auth-wrap {
   min-height: 0;
   height: 100%;
   padding: clamp(24px, 5vh, 56px) 0;
 }
+/* Key check: top-align the single card page so its h1 starts at the same
+   offset as status, bansos and logs instead of floating mid-viewport. */
+body[data-page="keycheck"] #app > main { align-items: start; }
 
 .auth-wrap {
   position: relative; isolation: isolate;
@@ -828,7 +995,6 @@ body[data-page="login"] .auth-wrap {
   display: flex; align-items: center; justify-content: center; gap: 6px;
   padding-top: 12px; margin-top: 2px; border-top: 1px solid var(--line);
 }
-.auth-alt-label { font-size: 12.5px; color: var(--muted); }
 .auth-alt {
   padding: 2px 4px; font-size: 12.5px; font-weight: 500;
   color: var(--fg); text-decoration: none; background: none; border: 0; cursor: pointer;
@@ -955,7 +1121,6 @@ body[data-page="login"] .auth-wrap {
   .toolbar { align-items: stretch; }
   .search { max-width: none; }
   .toolbar .field { flex: 1 1 140px; }
-  .toolbar .btn { width: 100%; }
   .table-foot { align-items: flex-start; flex-direction: column; }
   .authcard { padding: 26px 20px 24px; }
   .inspector { padding: 16px; }
@@ -963,17 +1128,6 @@ body[data-page="login"] .auth-wrap {
   .inspector-field .btn { width: 100%; }
   .codecard { margin-top: 28px; }
   .hero .codeblock { font-size: 11px; line-height: 1.55; padding: 14px 16px 14px 18px; }
-  /* Fade marks the code block as horizontally scrollable on small screens. */
-  .codecard::after {
-    content: ''; position: absolute; right: 0; bottom: 34px;
-    width: 26px; height: calc(100% - 96px);
-    background: linear-gradient(90deg, transparent, #120c0e 88%);
-    pointer-events: none;
-  }
-  .page { padding: 48px 0 64px; }
-}
-
-@media (max-width: 560px) {
 }
 
 @media (max-width: 420px) {
@@ -989,11 +1143,14 @@ body[data-page="login"] .auth-wrap {
   .badge { row-gap: 2px; }
 }
 
-@media (hover: none) and (pointer: coarse) {
-  .btn, .mnav > summary, .search input, .field select { min-height: 44px; }
-  .links a { min-height: 44px; display: inline-flex; align-items: center; }
-  .code-tab { min-height: 44px; padding: 3px 14px; }
+@media (pointer: coarse) {
+  .btn, .chip, .period, .mnav > summary, .search input, .field select, .field input,
+  .code-tab, .auth-alt, .pw-toggle { min-height: 44px; }
+  .code-tab { padding: 3px 14px; }
   .pw-toggle { width: 44px; height: 44px; right: 0; }
+  .links a, .footer-nav a, .codefoot a {
+    min-height: 44px; display: inline-flex; align-items: center;
+  }
 }
 
 /* A client-side page swap should show its content immediately; entrance
@@ -1095,4 +1252,10 @@ html.spa-nav .authcard { animation: none; }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Scroll-driven decoration, not motion: keep the code edge readable when the
+   global reduced-motion reset collapses animation durations. */
+@media (prefers-reduced-motion: reduce) {
+  .codeblock { animation-duration: auto !important; }
 }

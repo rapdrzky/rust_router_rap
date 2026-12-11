@@ -25,8 +25,22 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock, Semaphore};
 use tracing::Instrument;
 use usage::{log_usage, mock_stream};
-/// Latency from the start of dispatch to the first upstream response byte.
-pub type TtftProbe = Arc<std::sync::Mutex<Option<i64>>>;
+/// Time to first upstream response byte. `send_with_retry` moves the cell to
+/// `Dispatched` as the request leaves this gateway, and the first response byte
+/// settles it on the elapsed milliseconds.
+#[derive(Debug, Clone, Copy)]
+pub enum TtftSample {
+    Unsent,
+    Dispatched(std::time::Instant),
+    Done(i64),
+}
+pub type TtftProbe = Arc<std::sync::Mutex<TtftSample>>;
+pub fn ttft_ms(sample: TtftSample) -> Option<i64> {
+    match sample {
+        TtftSample::Unsent | TtftSample::Dispatched(_) => None,
+        TtftSample::Done(ms) => Some(ms),
+    }
+}
 pub const MAX_REQUEST_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CACHED_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 pub const STATUS_CLIENT_ABORT: i64 = 499;
@@ -279,6 +293,45 @@ async fn anthropic_error_from_response(resp: Response) -> Response {
     };
     anthropic_error(status, &message)
 }
+/// Upstreams routinely omit `usage` or `finish_reason`, which the chat path
+/// already tolerates. Fill those gaps before the strict deserialisation the
+/// Anthropic envelope needs, without loosening the response model itself.
+fn anthropic_completion_from_json(
+    mut value: serde_json::Value,
+) -> Option<engine::domain::types::ChatCompletionResponse> {
+    let object = value.as_object_mut()?;
+    if !object
+        .get("usage")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        object.insert(
+            "usage".to_string(),
+            json!({ "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 }),
+        );
+    }
+    if let Some(choices) = object
+        .get_mut("choices")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for choice in choices {
+            let Some(choice) = choice.as_object_mut() else {
+                continue;
+            };
+            if !choice
+                .get("finish_reason")
+                .is_some_and(serde_json::Value::is_string)
+            {
+                choice.insert("finish_reason".to_string(), json!("stop"));
+            }
+        }
+    }
+    serde_json::from_value(value).ok()
+}
+fn anthropic_completion_from_bytes(
+    bytes: &[u8],
+) -> Option<engine::domain::types::ChatCompletionResponse> {
+    anthropic_completion_from_json(serde_json::from_slice(bytes).ok()?)
+}
 /// A success response without SSE framing still has to reach an Anthropic
 /// client as an Anthropic object; anything unrecognisable becomes api_error
 /// instead of leaking the upstream body.
@@ -293,15 +346,15 @@ async fn anthropic_message_from_body(resp: Response) -> Response {
             );
         }
     };
-    match serde_json::from_slice::<engine::domain::types::ChatCompletionResponse>(&bytes) {
-        Ok(completion) => (
+    match anthropic_completion_from_bytes(&bytes) {
+        Some(completion) => (
             parts.status,
             Json(engine::domain::types::openai_to_anthropic_response(
                 &completion,
             )),
         )
             .into_response(),
-        Err(_) => anthropic_error(
+        None => anthropic_error(
             StatusCode::BAD_GATEWAY,
             "The upstream provider answered the stream request without a completion",
         ),
@@ -354,12 +407,12 @@ pub async fn messages_handler(
         Ok(b) => b,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    match serde_json::from_slice::<engine::domain::types::ChatCompletionResponse>(&bytes) {
-        Ok(completion) => {
+    match anthropic_completion_from_bytes(&bytes) {
+        Some(completion) => {
             let wrapped = engine::domain::types::openai_to_anthropic_response(&completion);
             (parts.status, Json(wrapped)).into_response()
         }
-        Err(_) => axum::http::Response::from_parts(parts, axum::body::Body::from(bytes)),
+        None => axum::http::Response::from_parts(parts, axum::body::Body::from(bytes)),
     }
 }
 #[cfg(any(test, feature = "test-support"))]
@@ -709,6 +762,7 @@ async fn handle_chat_inner(
     let mut attempted = false;
     let mut paced = false;
     let mut last_err: Option<anyhow::Error> = None;
+    let attempts = usage::AttemptLog::default();
     for (idx, provider) in chain.iter().enumerate() {
         if !state.engine.allow_request(provider.id.clone()).await {
             tracing::warn!(
@@ -772,6 +826,7 @@ async fn handle_chat_inner(
             quota_lease.clone(),
             keepalive.clone(),
             tag.clone(),
+            attempts.clone(),
         )
         .await
         {
@@ -1307,6 +1362,23 @@ mod tests {
             .header("content-type", "application/json")
             .body(axum::body::Body::from(bytes))
             .unwrap()
+    }
+    #[tokio::test]
+    async fn a_completion_without_usage_or_finish_reason_is_accepted() {
+        let upstream = body_response(
+            br#"{"id":"c1","object":"chat.completion","created":0,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi"}}]}"#,
+        );
+        let response = anthropic_message_from_body(upstream).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["type"], "message");
+        assert_eq!(value["content"][0]["text"], "hi");
+        assert_eq!(value["stop_reason"], "end_turn");
+        assert_eq!(value["usage"]["input_tokens"], 0);
+        assert_eq!(value["usage"]["output_tokens"], 0);
     }
     #[tokio::test]
     async fn a_non_sse_stream_success_becomes_an_anthropic_message() {

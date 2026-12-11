@@ -149,7 +149,18 @@ fn numeric_label(label: &str) -> bool {
             && matches!(label.get(..2), Some("0x") | Some("0X"))
             && label[2..].bytes().all(|b| b.is_ascii_hexdigit()))
 }
+/// Hosts that spell an IP address in a non-canonical numeric form. The URL
+/// parser leaves these as domains, but the resolver still connects to the
+/// address, so they are refused. A trailing dot marks the fully-qualified form
+/// of the same name: `127.0.0.1.` is still loopback after the dot is stripped.
 fn is_ambiguous_numeric_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    if host.is_empty() {
+        return false;
+    }
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
     host.split('.').all(numeric_label)
 }
 fn check_base_url_host(host: &str) -> Result<(), String> {
@@ -163,6 +174,17 @@ fn check_base_url_host(host: &str) -> Result<(), String> {
             ));
         }
         return Ok(());
+    }
+    // A trailing dot only marks the name as fully qualified; a numeric name
+    // still resolves to the address, so validate the stripped form too.
+    let numeric = host.trim_end_matches('.');
+    if numeric.len() != host.len()
+        && let Ok(ip) = numeric.parse::<std::net::IpAddr>()
+        && is_blocked_ip(ip)
+    {
+        return Err(format!(
+            "base_url host {host} is a private/loopback/link-local address"
+        ));
     }
     // Unparsable numeric forms that the URL parser left as a domain
     // (`1.2.3.4.5`, bare integers) must never reach the resolver.
@@ -205,7 +227,10 @@ pub fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
                 || v6.is_unspecified()
                 || (first & 0xfe00) == 0xfc00 // fc00::/7 unique local
                 || (first & 0xffc0) == 0xfe80 // fe80::/10 link local
+                || (first & 0xffc0) == 0xfec0 // fec0::/10 deprecated site-local
+                || (first & 0xff00) == 0xff00 // ff00::/8 multicast
                 || (first == 0x0064 && v6.segments()[1] == 0xff9b) // 64:ff9b::/96 NAT64
+                || (first == 0x2001 && v6.segments()[1] == 0) // 2001::/32 Teredo
                 || (first == 0x2001 && v6.segments()[1] == 0x0db8) // 2001:db8::/32
                 || first == 0x2002 // 2002::/16 6to4
         }
@@ -411,6 +436,59 @@ mod base_url_validation_tests {
         assert!(validate_and_canonicalize_base_url("http://1.2.3.4.5").is_err());
         assert!(validate_and_canonicalize_base_url("http://8.8.8.8").is_ok());
         assert!(validate_and_canonicalize_base_url("http://1.1.1.1:8080").is_ok());
+    }
+    #[test]
+    fn rejects_ipv6_special_use_ranges() {
+        for ip in [
+            "fec0::1", // deprecated site-local fec0::/10
+            "feff:ffff::1",
+            "ff00::1", // multicast ff00::/8
+            "ff02::1",
+            "2001::1", // Teredo 2001::/32
+            "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+            "fe80::1", // link local must stay blocked
+        ] {
+            let ip: std::net::IpAddr = ip.parse().unwrap();
+            assert!(super::is_blocked_ip(ip), "{ip} must be blocked");
+        }
+        // Ordinary global unicast addresses in the same /12 and /32 stay allowed.
+        for ip in ["2001:4860:4860::8888", "2606:4700:4700::1111"] {
+            let ip: std::net::IpAddr = ip.parse().unwrap();
+            assert!(!super::is_blocked_ip(ip), "{ip} must stay allowed");
+        }
+    }
+    #[test]
+    fn rejects_special_use_ipv6_urls() {
+        for url in [
+            "https://[fec0::1]",
+            "http://[fec0::1]:8443/v1",
+            "https://[ff02::1]",
+            "http://[ff00::1]",
+            "https://[2001::1]",
+            "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]",
+        ] {
+            assert!(
+                validate_and_canonicalize_base_url(url).is_err(),
+                "{url} must be rejected"
+            );
+        }
+    }
+    #[test]
+    fn rejects_numeric_host_with_trailing_dot() {
+        for url in [
+            "http://127.0.0.1./",
+            "https://127.0.0.1.",
+            "http://0x7f.0.0.1./",
+            "http://2130706433./",
+            "http://0177.0.0.1./",
+        ] {
+            assert!(
+                validate_and_canonicalize_base_url(url).is_err(),
+                "{url} must be rejected"
+            );
+        }
+        // A trailing dot on a real name is still a valid canonical domain.
+        assert!(validate_and_canonicalize_base_url("https://api.example.com./v1").is_ok());
     }
     #[test]
     fn rejects_userinfo_outright() {

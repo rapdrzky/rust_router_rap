@@ -26,15 +26,26 @@ export interface PublicStatus {
   days: UptimeDay[];
 }
 
+export interface PublicLogAttempt {
+  provider: string;
+  outcome: 'ok' | 'retryable' | 'error';
+  status: number | null;
+}
+
 export interface PublicLog {
   timestamp: string;
+  provider_name: string | null;
   model: string;
+  /** Name the provider answered with, only when it differs from `model`. */
+  model_actual: string | null;
   status_code: number;
   latency_ms: number;
   ttft_ms: number | null;
   prompt_tokens: number;
   completion_tokens: number;
   cached_tokens: number;
+  /** Provider chain in call order; empty when no fallback was involved. */
+  attempts: PublicLogAttempt[];
 }
 
 export interface BansosLimits {

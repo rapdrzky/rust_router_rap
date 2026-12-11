@@ -537,14 +537,13 @@ pub async fn stream_chat_completion(
     let mut done_sent = false;
     let mut sent_images: HashSet<String> = HashSet::new();
     let mut sent_calls: HashSet<String> = HashSet::new();
-    let started = std::time::Instant::now();
     let probe = ctx.ttft.clone();
     let usage_probe = ctx.usage.clone();
     Ok(resp
         .bytes_stream()
         .map(move |chunk| -> Result<String, anyhow::Error> {
             let bytes = chunk?;
-            crate::providers::stamp_ttft(&probe, started);
+            crate::providers::stamp_ttft(&probe);
             let text = crate::providers::decode_utf8_chunk(&mut byte_carry, &bytes);
             let mut output = String::new();
             for data in crate::providers::drain_sse_data(&text, &mut carry) {

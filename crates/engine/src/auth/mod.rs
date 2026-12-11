@@ -11,8 +11,9 @@ pub use guard::{
 };
 pub use keys::lookup_key;
 pub use keys::{
-    KeyInfo, NewApiKey, class_from_prefix, create_api_key, hash_key, key_info_by_id,
-    rotate_api_key, secret_is_bansos, validate_expires_at,
+    BANSOS_PUBLIC_KEY_SETTING, KeyInfo, NewApiKey, class_from_prefix, create_api_key, hash_key,
+    key_info_by_id, published_bansos_key_id, rotate_api_key, secret_is_bansos,
+    set_published_bansos_key, validate_expires_at,
 };
 pub use quota::{
     QuotaLease, RateSnapshot, add_token_usage, admit_request, count_requests_today, invalidate,
@@ -29,8 +30,9 @@ pub use ratelimit::{
 };
 pub use session::{
     DASHBOARD_COOKIE, SESSION_COOKIE_MAX_AGE_SECS, create_session_token, dashboard_login_enabled,
-    dashboard_password, hash_password, now_utc_text, password_matches, password_matches_blocking,
-    revoke_session_token, session_identity, session_scope, spawn_session_sweep,
+    dashboard_password, expiry_passed, hash_password, now_utc_text, password_matches,
+    password_matches_blocking, revoke_session_token, session_identity, session_scope,
+    spawn_session_sweep,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use session::{

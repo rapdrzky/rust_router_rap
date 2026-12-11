@@ -34,7 +34,7 @@ async fn unauthenticated_dashboard_redirects_to_owner_login() {
     assert_eq!(res.status(), StatusCode::FOUND);
     assert_eq!(
         res.headers().get(LOCATION).and_then(|v| v.to_str().ok()),
-        Some("/login")
+        Some("/signin")
     );
     // Without a password the login page cannot mint a session, so the landing
     // is the honest target.
@@ -275,11 +275,21 @@ async fn landing_router_serves_root_and_redirects_every_other_public_path() {
         StatusCode::OK,
         "/checkapikey must serve the key checker"
     );
-    let res = app.clone().oneshot(get("/login")).await.unwrap();
+    let res = app.clone().oneshot(get("/signin")).await.unwrap();
     assert_eq!(
         res.status(),
         StatusCode::OK,
-        "/login must serve the sign-in page"
+        "/signin must serve the sign-in page"
+    );
+    let res = app.clone().oneshot(get("/login")).await.unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::PERMANENT_REDIRECT,
+        "/login must redirect to the renamed route"
+    );
+    assert_eq!(
+        res.headers().get(LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/signin")
     );
     let res = app.clone().oneshot(get("/keycheck")).await.unwrap();
     assert_eq!(
@@ -469,6 +479,36 @@ async fn user_api_key_via_unified_signin_mints_user_session_with_bound_key() {
             .unwrap();
     assert_eq!(row.0, "user");
     assert_eq!(row.1.as_deref(), Some("key-user-1"));
+}
+
+#[tokio::test]
+async fn user_api_key_expired_in_wib_is_rejected_at_unified_signin() {
+    let (state, pool) = page_state().await;
+    let raw = seed_user_api_key(&pool).await;
+    // Two hours ahead of UTC is five hours behind WIB: expired for the gateway,
+    // still valid for a UTC comparison.
+    sqlx::query(
+        "UPDATE api_keys SET expires_at = datetime('now', '+2 hours') \
+         WHERE id = 'key-user-1'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let res = dashboard_user_session(
+        State(state),
+        req_with_ip(
+            Method::POST,
+            "/api/user/session",
+            &format!(r#"{{"api_key":"{raw}"}}"#),
+            [10, 0, 0, 17],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let v = response_json(res).await;
+    assert_eq!(v["error"]["code"], "user_session_rejected");
+    assert_eq!(v["error"]["message"], "That key has expired");
 }
 
 #[tokio::test]
@@ -888,4 +928,85 @@ async fn csrf_bypasses_origin_check_for_safe_methods() {
             "{method} must not be origin-blocked"
         );
     }
+}
+
+#[tokio::test]
+async fn unknown_page_serves_html_404() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/nope")
+        .body(Body::empty())
+        .unwrap();
+    let res = crate::transport::http::serve_static_or_404(req).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let content_type = res
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        content_type.starts_with("text/html"),
+        "an unknown page must render HTML, got {content_type:?}"
+    );
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let html = String::from_utf8(body.to_vec()).unwrap();
+    assert!(html.contains("404"), "the page must name the status");
+    assert!(html.contains("This path does not exist."));
+}
+
+#[tokio::test]
+async fn unknown_v1_path_keeps_json_envelope() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/v1/nope")
+        .body(Body::empty())
+        .unwrap();
+    let res = crate::transport::http::serve_static_or_404(req).await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let body = response_json(res).await;
+    assert!(
+        body["error"]["code"].is_string(),
+        "the API envelope must keep a code: {body}"
+    );
+    assert!(body["error"]["message"].is_string());
+    assert!(body["error"]["type"].is_string());
+}
+
+#[tokio::test]
+async fn unknown_api_route_keeps_json_envelope() {
+    let _guard = crate::tests::ENV_LOCK.lock().await;
+    engine::auth::set_test_dashboard_password(None);
+    let (state, _pool) = page_state().await;
+    let app = axum::Router::new().nest("/api", auth_router(state).await);
+    let res = app
+        .oneshot(req_with_ip(
+            Method::GET,
+            "/api/nope",
+            "",
+            [127, 0, 0, 1],
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let content_type = res
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        content_type.starts_with("application/json"),
+        "an unknown API path must stay JSON, got {content_type:?}"
+    );
+    let body = response_json(res).await;
+    assert!(
+        body["error"]["code"].is_string(),
+        "the API envelope must keep a code: {body}"
+    );
+    assert!(body["error"]["message"].is_string());
+    assert!(body["error"]["type"].is_string());
 }

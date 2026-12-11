@@ -133,6 +133,14 @@ async fn logs_filter_by_status_period_and_search() {
     assert_eq!(first["completion_tokens"], 20);
     assert_eq!(first["cached_tokens"], 5);
     assert_eq!(first["ttft_ms"], 40);
+    assert_eq!(
+        first["model"], "gpt",
+        "the table leads with the requested alias"
+    );
+    assert_eq!(
+        first["model_actual"], "gpt-4o",
+        "the provider's own name is reported alongside the alias"
+    );
     let rate_limited = body["data"]
         .as_array()
         .unwrap()
@@ -161,11 +169,7 @@ async fn logs_filter_by_status_period_and_search() {
 }
 
 #[tokio::test]
-async fn bansos_key_is_only_public_when_explicitly_configured() {
-    let _guard = super::ENV_LOCK.lock().await;
-    let previous = std::env::var_os("RR_BANSOS_PUBLIC_KEY");
-    unsafe { std::env::remove_var("RR_BANSOS_PUBLIC_KEY") };
-
+async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
     let pool = test_db("public-bansos").await;
     let shared = Arc::new(pool);
     let engine = Arc::new(RoutingEngine::new(shared.clone()));
@@ -175,15 +179,18 @@ async fn bansos_key_is_only_public_when_explicitly_configured() {
     let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], false);
-    assert_eq!(body["data"]["reason"], "not_configured");
+    assert_eq!(body["data"]["reason"], "not_published");
+    assert_eq!(body["data"]["active_keys"], 0);
 
     let key = "rr_bankey_0123456789abcdef0123456789abcdef";
+    let sealed = crypto::secrets::seal_in("api_keys.key_sealed", key).unwrap();
     sqlx::query(
         "INSERT INTO api_keys \
-         (id, key_hash, name, is_active, rpm, daily_quota, concurrency, token_limit, key_prefix) \
-         VALUES ('k1', ?, 'community', 1, 10, 50, 2, 5000, 'rr_bankey*********')",
+         (id, key_hash, name, is_active, rpm, daily_quota, concurrency, token_limit, key_prefix, key_sealed) \
+         VALUES ('k1', ?, 'community', 1, 10, 50, 2, 5000, 'rr_bankey*********', ?)",
     )
     .bind(engine::auth::hash_key(key))
+    .bind(&sealed)
     .execute(&*shared)
     .await
     .unwrap();
@@ -200,20 +207,17 @@ async fn bansos_key_is_only_public_when_explicitly_configured() {
     .await
     .unwrap();
 
+    // An existing bansos key stays private until the owner puts it on the page.
     let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], false);
     assert_eq!(body["data"]["reason"], "not_published");
     assert_eq!(body["data"]["active_keys"], 1);
 
-    unsafe { std::env::set_var("RR_BANSOS_PUBLIC_KEY", key) };
-    let (status, body) = response_parts(public_site::bansos(State(state), peer())).await;
-    unsafe {
-        match previous {
-            Some(value) => std::env::set_var("RR_BANSOS_PUBLIC_KEY", value),
-            None => std::env::remove_var("RR_BANSOS_PUBLIC_KEY"),
-        }
-    }
+    engine::auth::set_published_bansos_key(&shared, Some("k1"))
+        .await
+        .unwrap();
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], true);
     assert_eq!(body["data"]["key"], key);
@@ -224,4 +228,29 @@ async fn bansos_key_is_only_public_when_explicitly_configured() {
         "WIB midnight is the cutoff; yesterday 23:00 must not count"
     );
     assert_eq!(body["data"]["usage"]["tokens_today"], 32);
+
+    // Switching the key off takes it off the page without a second write.
+    sqlx::query("UPDATE api_keys SET is_active = 0 WHERE id = 'k1'")
+        .execute(&*shared)
+        .await
+        .unwrap();
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["available"], false);
+    assert_eq!(body["data"]["reason"], "not_published");
+    assert_eq!(body["data"]["active_keys"], 0);
+
+    // Deleting the chosen key leaves no stale choice behind either.
+    sqlx::query("DELETE FROM api_keys WHERE id = 'k1'")
+        .execute(&*shared)
+        .await
+        .unwrap();
+    assert!(
+        engine::auth::published_bansos_key_id(&shared)
+            .await
+            .is_none(),
+        "a deleted key must not stay published"
+    );
+    let (status, _) = response_parts(public_site::bansos(State(state), peer())).await;
+    assert_eq!(status, StatusCode::OK);
 }

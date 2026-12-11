@@ -51,13 +51,17 @@
   .ui-page-head > div:first-child { flex: 0 0 auto; }
   .ui-page-actions { width: 100%; }
 }
+/* ---------- Buttons: one source for the whole contract ----------
+   Every variant shares the same frame, state and focus rules; only ink,
+   fill and border change. Heights come from the control scale, and the
+   coarse-pointer block below lifts every tier to --tap-min. */
 .ui-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   height: var(--control-h); padding: 0 14px; flex: none;
   font: 600 var(--text-sm)/1 var(--font-ui); white-space: nowrap; cursor: pointer;
   color: var(--text);
   background: linear-gradient(180deg, rgb(var(--text-rgb) / 0.055), rgb(var(--text-rgb) / 0.015));
-  border: 1px solid var(--line-strong); border-radius: 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
@@ -67,40 +71,60 @@
   background: linear-gradient(180deg, rgb(var(--text-rgb) / 0.09), rgb(var(--text-rgb) / 0.03));
 }
 .ui-btn:active { background: linear-gradient(180deg, rgb(var(--text-rgb) / 0.12), rgb(var(--text-rgb) / 0.05)); }
-.ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.ui-btn:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+.ui-btn:disabled, .ui-btn[aria-disabled="true"] {
+  opacity: 0.5; cursor: not-allowed; box-shadow: none;
+}
 .ui-btn > svg { width: 14px; height: 14px; flex: none; }
-.ui-btn-primary {
-  background: linear-gradient(180deg, #e0242e, #cf1a24);
+
+/* Outline is the default frame; .ui-btn-secondary names it explicitly so the
+   variant exists as a class in markup instead of an implicit base look. */
+.ui-btn-secondary {
+  background: linear-gradient(180deg, rgb(var(--text-rgb) / 0.055), rgb(var(--text-rgb) / 0.015));
+  border-color: var(--line-strong); color: var(--text);
+}
+.ui-btn-secondary:hover {
+  background: linear-gradient(180deg, rgb(var(--text-rgb) / 0.09), rgb(var(--text-rgb) / 0.03));
+  border-color: var(--text-muted);
+}
+
+/* Solid crimson: the primary action and a destructive confirm share the
+   landing fill ramp, which stays identical in both themes. White ink on
+   #e0242e is 4.7:1, so the fill does not follow the darker text accent. */
+.ui-btn-primary,
+.ui-btn-danger-fill {
+  background: linear-gradient(180deg, var(--accent-fill), var(--accent-fill-hover));
   border-color: rgb(255 255 255 / 0.08);
   color: var(--on-accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 10px 22px -14px rgb(224 36 46 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 10px 22px -14px rgb(var(--accent-fill-rgb) / 0.55);
 }
-.ui-btn-primary:hover {
-  background: linear-gradient(180deg, #d41d27, #bd141d);
+.ui-btn-primary:hover,
+.ui-btn-danger-fill:hover {
+  background: linear-gradient(180deg, var(--accent-fill-hover), var(--accent-fill-press));
   border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 12px 24px -14px rgb(224 36 46 / 0.6);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 12px 24px -14px rgb(var(--accent-fill-rgb) / 0.6);
 }
-.ui-btn-primary:active {
-  background: linear-gradient(180deg, #bd141d, #a90f18);
+.ui-btn-primary:active,
+.ui-btn-danger-fill:active {
+  background: var(--accent-fill-press);
   border-color: rgb(255 255 255 / 0.08);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 6px 14px -12px rgb(224 36 46 / 0.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 6px 14px -12px rgb(var(--accent-fill-rgb) / 0.5);
 }
+
 .ui-btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
 .ui-btn-ghost:hover { background: rgb(var(--text-rgb) / 0.06); border-color: transparent; color: var(--text); }
+.ui-btn-ghost:active { background: rgb(var(--text-rgb) / 0.1); border-color: transparent; color: var(--text); }
+
 .ui-btn-danger { background: transparent; color: var(--danger); border-color: rgb(var(--danger-rgb) / 0.45); }
 .ui-btn-danger:hover { background: rgb(var(--danger-rgb) / 0.1); border-color: var(--danger); }
-.ui-btn-danger-fill {
-  background: linear-gradient(180deg, #e0242e, #cf1a24);
-  border-color: rgb(255 255 255 / 0.08);
-  color: var(--on-accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 10px 22px -14px rgb(224 36 46 / 0.55);
-}
-.ui-btn-danger-fill:hover {
-  background: linear-gradient(180deg, #d41d27, #bd141d);
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24), 0 12px 24px -14px rgb(224 36 46 / 0.6);
-}
+.ui-btn-danger:active { background: rgb(var(--danger-rgb) / 0.16); border-color: var(--danger); }
+
+/* Sizes keep the same frame and only move the height token. */
 .ui-btn-sm { height: var(--control-h-sm); padding: 0 var(--space-3); font-size: var(--text-xs); }
+.ui-btn-md { height: var(--control-h-md); padding: 0 var(--space-4); font-size: var(--text-sm); }
 .ui-btn-lg { height: var(--control-h-lg); padding: 0 var(--space-5); font-size: var(--text-md); }
 .is-loading { pointer-events: none; opacity: 0.7; }
 .ui-btn.is-loading::before {
@@ -407,12 +431,15 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .ui-skeleton, .ui-spinner, .ui-btn.is-loading::before { animation: none; }
 }
+/* Touch contract: every hit target reaches 44 px on coarse pointers. The
+   control tokens already lift the desktop heights; these rules cover the
+   parts that carry their own geometry (icon frames, pills, chips). */
 @media (hover: none) and (pointer: coarse) {
-  .ui-btn, .ui-btn-sm, .ui-btn-lg { min-height: 44px; }
-  .ui-icon-btn { min-width: 44px; min-height: 44px; }
-  .ui-icon-btn-sm { min-width: 44px; min-height: 44px; }
+  .ui-btn, .ui-btn-sm, .ui-btn-md, .ui-btn-lg { min-height: var(--tap-min); }
+  .ui-icon-btn, .ui-icon-btn-sm { min-width: var(--tap-min); min-height: var(--tap-min); }
   .ui-seg > button { min-height: var(--tap-min); }
   .ui-input, .ui-select { min-height: var(--tap-min); }
+  :is(button, a, [role="button"])[class*="chip"] { min-height: var(--tap-min); }
   .band-foot-ico { min-height: 40px; }
   .ui-summary { min-height: 20px; }
 }

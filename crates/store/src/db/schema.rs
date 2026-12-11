@@ -81,6 +81,7 @@ const LATE_COLUMNS: &[(&str, &str)] = &[
     ("usage_logs", "cost_micro_usd INTEGER NOT NULL DEFAULT 0"),
     ("usage_logs", "usage_estimated INTEGER NOT NULL DEFAULT 0"),
     ("usage_logs", "tag TEXT"),
+    ("usage_logs", "attempts TEXT"),
     ("usage_daily", "cost_micro_usd INTEGER NOT NULL DEFAULT 0"),
     ("dashboard_sessions", "role TEXT NOT NULL DEFAULT 'admin'"),
     ("dashboard_sessions", "key_id TEXT"),
@@ -201,6 +202,234 @@ async fn converge_retired_columns(pool: &SqlitePool, cols: &[(&str, &str)]) {
         }
     }
 }
+/// A column definition lifted from a `CREATE TABLE` body.
+pub(super) struct ColumnDef {
+    pub(super) name: String,
+    pub(super) sql: String,
+    /// False when `ALTER TABLE ... ADD COLUMN` cannot apply the definition.
+    pub(super) alterable: bool,
+}
+
+/// Prefix of a `CREATE TABLE` body segment that declares a table constraint
+/// rather than a column.
+const TABLE_CONSTRAINT_KEYWORDS: &[&str] = &["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"];
+
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    s.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &s[prefix.len()..])
+}
+
+/// Drops `--` line comments while leaving quoted literals untouched.
+fn strip_line_comments(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut closing: Option<char> = None;
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        if let Some(q) = closing {
+            out.push(c);
+            if c == q {
+                if chars.peek() == Some(&q) {
+                    out.push(chars.next().unwrap_or(q));
+                } else {
+                    closing = None;
+                }
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => {
+                closing = Some(c);
+                out.push(c);
+            }
+            '[' => {
+                closing = Some(']');
+                out.push(c);
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                while chars.peek().is_some_and(|n| *n != '\n') {
+                    chars.next();
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Splits `s` on `sep` at nesting depth zero, honoring quote characters and
+/// parentheses so separators inside `DECIMAL(10,2)` or `'a,b'` are ignored.
+fn split_top_level(s: &str, sep: char) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut depth = 0usize;
+    let mut closing: Option<char> = None;
+    let mut iter = s.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        if let Some(q) = closing {
+            if c == q {
+                if iter.peek().map(|(_, n)| *n) == Some(q) {
+                    iter.next();
+                } else {
+                    closing = None;
+                }
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => closing = Some(c),
+            '[' => closing = Some(']'),
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ if c == sep && depth == 0 => {
+                parts.push(&s[start..i]);
+                start = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// Returns the byte offset of the parenthesis closing the one at offset 0.
+fn matching_paren(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut closing: Option<char> = None;
+    for (i, c) in s.char_indices() {
+        if let Some(q) = closing {
+            if c == q {
+                closing = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' | '`' => closing = Some(c),
+            '[' => closing = Some(']'),
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_table_constraint(part: &str) -> bool {
+    let first = part.split_whitespace().next().unwrap_or_default();
+    let keyword = first.split('(').next().unwrap_or_default();
+    TABLE_CONSTRAINT_KEYWORDS
+        .iter()
+        .any(|kw| keyword.eq_ignore_ascii_case(kw))
+}
+
+fn column_name(def: &str) -> &str {
+    def.split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .trim_matches(|c| matches!(c, '"' | '`' | '\'' | '[' | ']'))
+}
+
+fn is_alterable(def: &str) -> bool {
+    let upper = def.to_ascii_uppercase();
+    !(upper.contains("PRIMARY KEY")
+        || upper.contains("UNIQUE")
+        || upper.contains("GENERATED ALWAYS")
+        || (upper.contains("NOT NULL") && !upper.contains("DEFAULT")))
+}
+
+fn create_table_body(stmt: &str) -> Option<(String, &str)> {
+    let rest = strip_prefix_ci(stmt.trim(), "CREATE TABLE")?;
+    let rest = rest.trim_start();
+    let rest = strip_prefix_ci(rest, "IF NOT EXISTS")
+        .unwrap_or(rest)
+        .trim_start();
+    let name_end = rest.find(|c: char| c.is_whitespace() || c == '(')?;
+    let name = rest[..name_end]
+        .trim_matches(|c| matches!(c, '"' | '`' | '\'' | '[' | ']'))
+        .to_string();
+    let open = rest[name_end..].find('(')? + name_end;
+    let tail = &rest[open..];
+    let close = matching_paren(tail)?;
+    Some((name, &tail[1..close]))
+}
+
+/// Parses every `CREATE TABLE` statement in `sql` into its table name and
+/// column definitions. Table-level constraints are omitted.
+pub(super) fn schema_tables(sql: &str) -> Vec<(String, Vec<ColumnDef>)> {
+    let stripped = strip_line_comments(sql);
+    let mut tables = Vec::new();
+    for stmt in split_top_level(&stripped, ';') {
+        let Some((name, body)) = create_table_body(stmt) else {
+            continue;
+        };
+        let columns = split_top_level(body, ',')
+            .into_iter()
+            .map(str::trim)
+            .filter(|part| !part.is_empty() && !is_table_constraint(part))
+            .map(|part| ColumnDef {
+                name: column_name(part).to_string(),
+                sql: part.to_string(),
+                alterable: is_alterable(part),
+            })
+            .collect();
+        tables.push((name, columns));
+    }
+    tables
+}
+
+/// Adds columns declared in `schema.sql` but absent from tables created by an
+/// older release. `CREATE TABLE IF NOT EXISTS` never alters an existing table,
+/// so this is the only pass that carries new columns to upgraded installs.
+async fn converge_schema_columns(pool: &SqlitePool, schema_sql: &str) {
+    let existing: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    for (table, columns) in schema_tables(schema_sql) {
+        if !existing.contains(&table) {
+            continue;
+        }
+        let present: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+            .bind(&table)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+        for column in columns {
+            if present.contains(&column.name) {
+                continue;
+            }
+            if !column.alterable {
+                tracing::warn!(
+                    "schema converge: cannot add {}.{} to an existing table (constraint in definition)",
+                    table,
+                    column.name
+                );
+                continue;
+            }
+            let stmt = format!(
+                "ALTER TABLE \"{}\" ADD COLUMN {}",
+                table.replace('"', "\"\""),
+                column.sql
+            );
+            match sqlx::query(sqlx::AssertSqlSafe(stmt)).execute(pool).await {
+                Ok(_) => tracing::info!("converged schema: added {}.{}", table, column.name),
+                Err(e) => tracing::error!(
+                    "schema converge: failed to add {}.{}: {e}",
+                    table,
+                    column.name
+                ),
+            }
+        }
+    }
+}
+
 /// Reads a MiB-sized knob from the environment, clamped into range.
 fn env_mb(name: &str, default: u32, min: u32, max: u32) -> u32 {
     std::env::var(name)
@@ -260,9 +489,9 @@ pub async fn init_db(path: &str) -> Result<SqlitePool> {
         }
     }
     converge_columns(&pool, LATE_COLUMNS).await?;
-    sqlx::raw_sql(include_str!("../../migrations/schema.sql"))
-        .execute(&pool)
-        .await?;
+    let schema_sql = include_str!("../../migrations/schema.sql");
+    sqlx::raw_sql(schema_sql).execute(&pool).await?;
+    converge_schema_columns(&pool, schema_sql).await;
     let daily_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM usage_daily")
         .fetch_one(&pool)
         .await

@@ -212,6 +212,48 @@ async fn token_usage_delta_requires_a_loaded_total() {
     );
 }
 
+#[tokio::test]
+async fn token_total_survives_usage_retention() {
+    let pool = test_db("token-retention").await;
+    let key = format!("token-retention-{}", std::process::id());
+    sqlx::query(
+        "INSERT INTO usage_logs (id, timestamp, model_actual, provider_name, prompt_tokens, completion_tokens, key_id) \
+         VALUES ('old', datetime('now', '+7 hours', '-100 days'), 'm', 'prov', 1000, 500, ?), \
+                ('old-cache', datetime('now', '+7 hours', '-100 days'), 'm', 'cache', 9000, 9000, ?), \
+                ('yesterday', datetime('now', '+7 hours', '-1 day'), 'm', 'prov', 2, 1, ?), \
+                ('loose', datetime('now', '+7 hours'), 'm', 'prov', 7, 3, ?)",
+    )
+    .bind(&key)
+    .bind(&key)
+    .bind(&key)
+    .bind(&key)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // The usage writer commits a raw row together with its usage_daily rollup,
+    // so `yesterday` lives in both tables and `loose` has no rollup for its day.
+    sqlx::query(
+        "INSERT INTO usage_daily (day, key_id, provider_name, model, requests, prompt_tokens, completion_tokens) \
+         SELECT substr(timestamp, 1, 10), key_id, provider_name, model_actual, 1, prompt_tokens, completion_tokens \
+         FROM usage_logs WHERE id != 'loose'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(token_total_used(&pool, key.clone()).await, 1513);
+    engine::auth::invalidate_token_total(&key).await;
+    let deleted = store::db::prune_usage_logs(&pool, 30).await.unwrap();
+    assert_eq!(
+        deleted, 2,
+        "retention must remove only the expired raw rows"
+    );
+    assert_eq!(
+        token_total_used(&pool, key).await,
+        1513,
+        "pruning raw rows must not lower the lifetime token total"
+    );
+}
+
 #[test]
 fn loopback_key_creation_is_never_throttled() {
     use std::net::IpAddr;

@@ -10,6 +10,6 @@
     </a>
   </div>
   <div class="wrap footer-compact-meta">
-    <span class="footer-copy mono">Made in Indonesia <span aria-hidden="true">·</span> MIT License</span>
+    <span class="footer-copy mono">Made in Indonesia</span>
   </div>
 </footer>

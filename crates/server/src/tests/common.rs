@@ -94,6 +94,10 @@ pub(super) async fn call_route(
     let mut builder = axum::http::Request::builder()
         .method(method)
         .uri(uri)
+        // Emulate what a browser sends on same-origin dashboard calls; the
+        // CSRF guard refuses state-changing requests that carry no origin
+        // signal at all.
+        .header("sec-fetch-site", "same-origin")
         .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
             [127, 0, 0, 1],
             40000,

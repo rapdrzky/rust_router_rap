@@ -10,9 +10,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: rgb(var(--surface-0-rgb) / 0.92);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: var(--surface-0);
   border-right: 1px solid var(--line);
   position: relative;
   z-index: var(--z-nav);
@@ -42,7 +40,7 @@
   white-space: nowrap;
 }
 .rail-ver {
-  font: 500 9px/1 var(--font-mono);
+  font: 500 10px/1 var(--font-mono);
   letter-spacing: 0.02em;
   color: var(--text);
   background: rgb(var(--accent-rgb) / var(--accent-soft-a));
@@ -71,7 +69,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 38px;
+  height: var(--tap-min);
   margin: var(--space-3) var(--space-3) var(--space-2);
   padding: 0 10px;
   border: 1px solid var(--line-strong);
@@ -92,9 +90,8 @@
 .rail-search svg { flex: none; opacity: 0.9; }
 .rail-search-label { min-width: 0; flex: 1; }
 .rail-kbd {
-  flex: none;
-  font: 500 9.5px/1 var(--font-mono);
-  color: var(--text-faint);
+  font: 500 10px/1 var(--font-mono);
+  color: var(--text-muted);
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 3px 5px;
@@ -118,7 +115,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 42px;
+  min-height: var(--tap-min);
   padding: 0 11px;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -183,8 +180,8 @@
 .rail-endpoint:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .rail-kicker {
   grid-area: kicker;
-  font: 600 9px/1.2 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 600 10px/1.2 var(--font-mono);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
@@ -206,7 +203,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
+  min-height: var(--tap-min);
   border: 1px solid var(--line);
   border-radius: 10px;
   background: transparent;
@@ -247,13 +244,23 @@
     font-size: 8.5px;
   }
   .rail-collapsed .rail-foot { padding: var(--space-2); }
-  .rail-collapsed .rail-endpoint { grid-template-areas: "copy"; grid-template-columns: 1fr; padding: 8px; }
+  .rail-collapsed .rail-endpoint { grid-template-areas: "copy"; grid-template-columns: 1fr; min-height: var(--tap-min); padding: 8px; }
   .rail-collapsed .rail-kicker,
   .rail-collapsed .rail-url { display: none; }
   .rail-collapsed .rail-copy { justify-self: center; }
   .rail-collapsed .rail-actions { grid-template-columns: 1fr; }
   .rail-collapsed .rail-action { padding: 0; }
   .rail-collapsed .rail-action-label { display: none; }
+}
+
+/* Short viewports: eleven 44px rows do not fit above the endpoint block, so
+   the rail tightens its own spacing and then lets the list scroll. */
+@media (min-width: 769px) and (max-height: 800px) {
+  .rail-head { min-height: 52px; }
+  .rail-search { margin-block: var(--space-2); }
+  .rail-nav { gap: 0; padding-block: 0 var(--space-1); }
+  .rail-endpoint { padding-block: 4px; }
+  .rail-foot { gap: var(--space-1); padding-block: var(--space-2); }
 }
 
 /* ---------- Mobile: the rail becomes a modal sheet ---------- */
@@ -270,7 +277,7 @@
     box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
   }
   .rail.rail-open { transform: translateX(0); }
-  .rail-close { display: inline-flex; }
+  .rail-close { display: inline-flex; width: var(--tap-min); height: var(--tap-min); }
   .rail-backdrop {
     display: none;
     position: fixed;
@@ -292,9 +299,7 @@
   gap: var(--space-3);
   min-height: 56px;
   padding: 0 var(--space-4);
-  background: rgb(var(--surface-0-rgb) / 0.9);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: var(--surface-0);
   border-bottom: 1px solid var(--line);
 }
 /* One crimson hairline under the bar: the landing nav motif. */
@@ -317,9 +322,8 @@
   pointer-events: none;
 }
 .appbar-toggle {
-  flex: none;
-  width: 34px;
-  height: 34px;
+  width: var(--tap-min);
+  height: var(--tap-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -344,8 +348,8 @@
   min-width: 0;
 }
 .appbar-kicker {
-  font: 600 9px/1.2 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 600 10px/1.2 var(--font-mono);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
@@ -357,10 +361,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.appbar-status { flex: none; }
 .appbar-spacer { flex: 1; }
 .appbar-search { display: none; }
 .appbar-notif { position: relative; }
+.appbar .ui-icon-btn { width: var(--tap-min); height: var(--tap-min); }
 
 @media (max-width: 768px) {
   .appbar { padding: 0 var(--space-3); gap: var(--space-2); }

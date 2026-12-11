@@ -439,6 +439,45 @@
   .band-collapsed .band-collapse-icon { transform: rotate(180deg); }
 }
 
+/* ---------- Dashboard rail: three labelled groups, one accent tick ----------
+   The account page's band classes above stay untouched; everything here is
+   scoped to .rail (design-chrome.css) so a grouped destination list reads
+   through a mono caps label and a single 2px crimson inset on the active
+   item, never a full tinted block. */
+.rail-nav .rail-group { display: flex; flex-direction: column; gap: 2px; }
+.rail-nav .rail-group + .rail-group { margin-top: var(--space-2); }
+.rail-group-label {
+  display: block;
+  padding: 0 var(--space-3) var(--space-1);
+  font: 600 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
+  letter-spacing: var(--label-tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-faint);
+  pointer-events: none;
+  user-select: none;
+}
+.rail-nav .rail-item.is-on,
+.rail-nav .rail-item.is-on:hover {
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 600;
+}
+.rail-nav .rail-item.is-on:hover { background: rgb(var(--line-rgb) / 0.05); }
+/* The ring stays inside the seam instead of bleeding over the board. */
+.rail-nav .rail-item:focus-visible { outline-offset: -2px; }
+
+@media (min-width: 769px) {
+  /* Collapsed strip: icons only, so the group labels step out and the groups
+     keep a hairline of breathing room between them. */
+  .rail-collapsed .rail-group-label { display: none; }
+  .rail-collapsed .rail-nav .rail-group + .rail-group { margin-top: var(--space-1); }
+}
+@media (max-width: 768px) {
+  .rail-nav .rail-item { min-height: var(--tap-min); }
+}
+
 /* ---------- Board rhythm ---------- */
 main.board {
   min-width: 0; background: transparent;

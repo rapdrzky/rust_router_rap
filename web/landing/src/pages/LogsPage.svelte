@@ -11,6 +11,10 @@
 
   const LIMIT = 10;
   const LIVE_THROTTLE_MS = 1_500;
+  const STATUS_OPTIONS = ['all', '2xx', '4xx', '5xx'] as const;
+  const PERIOD_OPTIONS = ['1h', '24h', '7d', 'all'] as const;
+  const DEFAULT_STATUS = 'all';
+  const DEFAULT_PERIOD = '24h';
 
   let rows = $state<PublicLog[]>([]);
   let total = $state(0);
@@ -19,15 +23,23 @@
   let paused = $state(false);
   let page = $state(0);
 
-  let status = $state('all');
-  let period = $state('24h');
+  let status = $state<string>(DEFAULT_STATUS);
+  let period = $state<string>(DEFAULT_PERIOD);
+
+  /** Timestamps of rows that appeared since the last load, for the short fade. */
+  const newIds = new Set<string>();
+  let newTimer: number | undefined;
+
+  function clearNewIds() {
+    newIds.clear();
+    window.clearTimeout(newTimer);
+    newTimer = undefined;
+  }
 
   let controller: AbortController | undefined;
   let sequence = 0;
   let liveTimer: number | undefined;
   let liveQueued = false;
-
-  /// Reloads the first page when a new row is written. Bursts are coalesced:
   /// one request at a time, one trailing reload after the throttle window.
   function refreshNewest() {
     if (paused || page !== 0) return;
@@ -56,9 +68,23 @@
         controller.signal,
       );
       if (id !== sequence) return;
+      if (page === 0) {
+        const previous = new Set(rows.map((row) => row.timestamp));
+        const topChanged = rows.length > 0 && result.data[0]?.timestamp !== rows[0]?.timestamp;
+        // On the very first load there is nothing to compare against, so the
+        // page is not marked new.
+        if (rows.length > 0 && topChanged) {
+          for (const row of result.data) {
+            if (!previous.has(row.timestamp)) newIds.add(row.timestamp);
+          }
+        }
+      }
       rows = result.data;
       total = result.total;
       error = '';
+      if (newIds.size && !newTimer) {
+        newTimer = window.setTimeout(clearNewIds, 4_000);
+      }
     } catch (e) {
       if (id !== sequence || (e as Error).name === 'AbortError') return;
       error = 'Unable to load request logs.';
@@ -67,8 +93,36 @@
     }
   }
 
+  /** Restore filters from the query string, ignoring unknown values. */
+  function readUrlState() {
+    const params = new URLSearchParams(window.location.search);
+    const nextStatus = params.get('status');
+    if (nextStatus !== null && STATUS_OPTIONS.some((value) => value === nextStatus)) {
+      status = nextStatus;
+    }
+    const nextPeriod = params.get('period');
+    if (nextPeriod !== null && PERIOD_OPTIONS.some((value) => value === nextPeriod)) {
+      period = nextPeriod;
+    }
+    const nextPage = Number(params.get('page'));
+    if (Number.isInteger(nextPage) && nextPage > 0) page = nextPage - 1;
+  }
+
+  /** Mirror the current view into the URL without adding a history entry. */
+  function syncUrl() {
+    const params = new URLSearchParams();
+    if (status !== DEFAULT_STATUS) params.set('status', status);
+    if (period !== DEFAULT_PERIOD) params.set('period', period);
+    if (page > 0) params.set('page', String(page + 1));
+    const query = params.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) history.replaceState(history.state, '', next);
+  }
+
   function applyFilters() {
     page = 0;
+    syncUrl();
     load();
   }
 
@@ -79,10 +133,19 @@
 
   function movePage(delta: number) {
     page = Math.max(0, page + delta);
+    syncUrl();
     load();
   }
 
+  function resetFilters() {
+    status = DEFAULT_STATUS;
+    period = DEFAULT_PERIOD;
+    applyFilters();
+  }
+
   onMount(() => {
+    readUrlState();
+    syncUrl();
     load();
     const poll = window.setInterval(() => {
       if (!paused && !loading) load();
@@ -105,15 +168,14 @@
   });
 
   const totalPages = $derived(Math.max(1, Math.ceil(total / LIMIT)));
+  /** True when the status chip or the period select narrows the default view. */
+  const filtered = $derived(status !== DEFAULT_STATUS || period !== DEFAULT_PERIOD);
   const firstRow = $derived(total === 0 ? 0 : page * LIMIT + 1);
   const lastRow = $derived(page * LIMIT + rows.length);
 </script>
 
 <section class="wrap page">
-  <p class="badge">RAP ROUTER <span class="badge-sep" aria-hidden="true">•</span> LOGS</p>
-  <h1 class="page-title">Request <span class="accent">Logs</span></h1>
-  <p class="lede">Every gateway call, newest first, with live updates as requests complete.</p>
-
+  <h1 class="page-title"><span class="accent">Logs</span> Server.</h1>
   <div class="toolbar">
     <div class="chip-group" role="group" aria-label="Filter by status">
       <button
@@ -160,6 +222,10 @@
       </svg>
     </label>
 
+    {#if filtered}
+      <button class="btn btn-outline" type="button" onclick={resetFilters}>Reset filter</button>
+    {/if}
+
     <button
       class="btn btn-outline live-btn"
       type="button"
@@ -196,30 +262,35 @@
           </tr>
         </thead>
         <tbody>
-          {#if rows.length === 0}
+          {#if loading}
+            <tr>
+              <td colspan="6" class="table-empty">Loading logs...</td>
+            </tr>
+          {:else if !rows.length}
             <tr>
               <td colspan="6" class="table-empty">
-                {#if loading}
-                  Loading logs...
-                {:else}
+                {#if filtered}
                   No requests match this filter.
                   <span class="table-empty-hint">Try All status or a wider period.</span>
+                {:else}
+                  No requests in this period.
+                  <span class="table-empty-hint">Send a request to the gateway and it shows up here.</span>
                 {/if}
               </td>
             </tr>
           {:else}
-            {#each rows as row}
-              <tr>
-                <td class="mono time">{fmtDate(row.timestamp)}, {fmtClock(row.timestamp)}</td>
-                <td>{row.model || '-'}</td>
-                <td>
+            {#each rows as row (row.timestamp)}
+              <tr class:is-new={newIds.has(row.timestamp)}>
+                <td class="mono time" data-label="Timestamp">{fmtDate(row.timestamp)}, {fmtClock(row.timestamp)}</td>
+                <td data-label="Model">{row.model || '-'}</td>
+                <td data-label="Status">
                   <span class="status-cell" class:ok={row.status_code < 400} class:warn={row.status_code >= 400 && row.status_code < 500} class:err={row.status_code >= 500}>
                     <span class="dot" aria-hidden="true"></span>{row.status_code}
                   </span>
                 </td>
-                <td class="num mono">{row.latency_ms} ms</td>
-                <td class="num mono">{row.ttft_ms === null ? '—' : fmtDuration(row.ttft_ms)}</td>
-                <td class="num mono">
+                <td class="num mono" data-label="Latency">{row.latency_ms} ms</td>
+                <td class="num mono" data-label="Time to first token">{row.ttft_ms === null ? '—' : fmtDuration(row.ttft_ms)}</td>
+                <td class="num mono" data-label="Tokens">
                   {fmtNumber(row.prompt_tokens)} + {fmtNumber(row.completion_tokens)} + {fmtNumber(row.cached_tokens)}
                 </td>
               </tr>
