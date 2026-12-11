@@ -3489,6 +3489,10 @@ async fn fallback_chain_reaches_the_usage_row_and_public_logs() {
     assert_eq!(chain[1]["outcome"], "ok");
     assert_eq!(chain[1]["status"], 200);
 
+    let mut public_logs_req = axum::extract::Request::new(axum::body::Body::empty());
+    public_logs_req.extensions_mut().insert(axum::extract::ConnectInfo(
+        std::net::SocketAddr::from(([127, 0, 0, 1], 40000)),
+    ));
     let response = crate::transport::api::public_site::logs(
         axum::extract::State(state),
         axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 40000))),
@@ -3499,6 +3503,7 @@ async fn fallback_chain_reaches_the_usage_row_and_public_logs() {
             status: None,
             q: Some("backup".to_string()),
         }),
+        public_logs_req,
     )
     .await;
     assert_eq!(response.status(), axum::http::StatusCode::OK);

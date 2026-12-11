@@ -279,9 +279,22 @@ mod tests {
 }
 pub async fn stream_public_usages(
     State(state): State<providers::proxy::AppState>,
-    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    req: axum::extract::Request,
 ) -> Response {
-    if !public_stream_allowed(addr.ip()) {
+    // Keyed like the other public limiters: behind a loopback tunnel the TCP
+    // peer is always 127.0.0.1, so the forwarded client address distinguishes
+    // real visitors when a trusted proxy supplied it.
+    let ip = {
+        let peer = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0)
+            .unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
+        engine::forwarded_client_ip(req.headers(), &peer)
+            .and_then(|v| v.parse::<IpAddr>().ok())
+            .unwrap_or_else(|| peer.ip())
+    };
+    if !public_stream_allowed(ip) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
             [(header::RETRY_AFTER, "60")],

@@ -10,6 +10,14 @@ fn peer() -> ConnectInfo<SocketAddr> {
     ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 43100)))
 }
 
+/// A GET request carrying the loopback peer, shaped like the extractor's
+/// input in production (the limiter reads it off `ConnectInfo`).
+fn req() -> axum::extract::Request {
+    let mut r = axum::extract::Request::new(axum::body::Body::empty());
+    r.extensions_mut().insert(peer());
+    r
+}
+
 #[tokio::test]
 async fn status_reports_server_uptime_and_run_history() {
     let pool = test_db("public-status").await;
@@ -35,7 +43,7 @@ async fn status_reports_server_uptime_and_run_history() {
     engine.refresh_cache().await.unwrap();
     let state = app_state(&shared, engine);
 
-    let (status, body) = response_parts(public_site::status(State(state), peer())).await;
+    let (status, body) = response_parts(public_site::status(State(state), req())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["status"], "operational");
     assert_eq!(body["data"]["db_ok"], true);
@@ -140,6 +148,7 @@ async fn logs_filter_by_status_period_and_search() {
             status: Some("4xx".into()),
             q: None,
         }),
+    req(),
     ))
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -162,6 +171,7 @@ async fn logs_filter_by_status_period_and_search() {
             status: Some("all".into()),
             q: Some("openai".into()),
         }),
+    req(),
     ))
     .await;
     assert_eq!(body["total"], 3);
@@ -213,6 +223,7 @@ async fn logs_filter_by_status_period_and_search() {
             status: Some("all".into()),
             q: None,
         }),
+    req(),
     ))
     .await;
     assert_eq!(body["total"], 4);
@@ -228,7 +239,7 @@ async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
     engine.refresh_cache().await.unwrap();
     let state = app_state(&shared, engine);
 
-    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), req())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], false);
     assert_eq!(body["data"]["reason"], "not_published");
@@ -260,7 +271,7 @@ async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
     .unwrap();
 
     // An existing bansos key stays private until the owner puts it on the page.
-    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), req())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], false);
     assert_eq!(body["data"]["reason"], "not_published");
@@ -269,7 +280,7 @@ async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
     engine::auth::set_published_bansos_key(&shared, Some("k1"))
         .await
         .unwrap();
-    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), req())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], true);
     assert_eq!(body["data"]["key"], key);
@@ -286,7 +297,7 @@ async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
         .execute(&*shared)
         .await
         .unwrap();
-    let (status, body) = response_parts(public_site::bansos(State(state.clone()), peer())).await;
+    let (status, body) = response_parts(public_site::bansos(State(state.clone()), req())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["data"]["available"], false);
     assert_eq!(body["data"]["reason"], "not_published");
@@ -303,6 +314,6 @@ async fn bansos_key_is_only_public_after_the_owner_publishes_it() {
             .is_none(),
         "a deleted key must not stay published"
     );
-    let (status, _) = response_parts(public_site::bansos(State(state), peer())).await;
+    let (_, _body) = response_parts(public_site::bansos(State(state), req())).await;
     assert_eq!(status, StatusCode::OK);
 }

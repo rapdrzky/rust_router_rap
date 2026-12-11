@@ -35,12 +35,17 @@ pub async fn reveal_api_key(
     };
     match crypto::secrets::open_in("api_keys.key_sealed", &sealed) {
         Ok(key) => engine::errors::data(StatusCode::OK, json!({ "api_key": key })),
-        Err(e) => ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "key_secret_unreadable",
-            format!("the stored secret cannot be decrypted (the master key changed): {e}"),
-        )
-        .into_response(),
+        Err(e) => {
+            // The cause names the AES failure; the operator only needs the
+            // conclusion, so it goes to the log instead of the toast.
+            tracing::error!("keys: secret unreadable (id={id}): {e}");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "key_secret_unreadable",
+                "the stored secret cannot be decrypted; the master key may have changed",
+            )
+            .into_response()
+        }
     }
 }
 

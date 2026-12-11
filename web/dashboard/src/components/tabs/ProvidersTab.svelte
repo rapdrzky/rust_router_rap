@@ -583,7 +583,14 @@
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 8000);
         try {
-          await fetch(endpoint.replace(/\/+$/, '') + '/models', { method: 'GET', signal: ctrl.signal });
+          // Through the gateway, not straight to the provider: a browser-side
+          // fetch depends on the upstream's CORS and mixed-content rules, and
+          // would probe from the operator's IP rather than the server's.
+          await providersClient.preflight({
+            name: provider?.name,
+            provider_type: provider?.provider_type,
+            base_url: endpoint,
+          }, ctrl.signal);
         } finally {
           clearTimeout(timer);
         }

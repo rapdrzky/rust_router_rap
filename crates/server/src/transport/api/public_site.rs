@@ -4,7 +4,7 @@
 //! Nothing is synthesized: an empty table renders as an empty state on the
 //! client instead of a plausible-looking figure.
 
-use axum::extract::{ConnectInfo, Query, State};
+use axum::extract::{ConnectInfo, Query, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use serde::Deserialize;
@@ -36,10 +36,33 @@ const MAX_SEARCH_CHARS: usize = 64;
 static PUBLIC_HITS: LazyLock<Mutex<HashMap<IpAddr, Vec<Instant>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn public_allowed(ip: IpAddr) -> bool {
+fn public_allowed(req: &Request) -> bool {
+    // The TCP peer collapses to the loopback tunnel under cloudflared; the
+    // forwarded client address is what actually distinguishes visitors, so it
+    // keys the limiter whenever a trusted proxy supplied it.
+    let ip = engine::forwarded_client_ip(req.headers(), &peer_of(req))
+        .and_then(|v| v.parse::<IpAddr>().ok())
+        .unwrap_or_else(|| peer_of(req).ip());
     if ip.is_loopback() {
         return true;
     }
+    track_public_hit(ip)
+}
+
+/// Same as [`public_allowed`], for handlers whose extractor list already ends
+/// with `ConnectInfo`: that peer is the fallback when no forwarding header
+/// survives.
+fn public_allowed_with_peer(req: &Request, peer: &ConnectInfo<SocketAddr>) -> bool {
+    let ip = engine::forwarded_client_ip(req.headers(), &peer.0)
+        .and_then(|v| v.parse::<IpAddr>().ok())
+        .unwrap_or(peer.0.ip());
+    if ip.is_loopback() {
+        return true;
+    }
+    track_public_hit(ip)
+}
+
+fn track_public_hit(ip: IpAddr) -> bool {
     let Ok(mut hits) = PUBLIC_HITS.lock() else {
         return false;
     };
@@ -82,15 +105,32 @@ fn internal(context: &str, e: impl std::fmt::Display) -> Response {
         .into_response()
 }
 
+/// The literal TCP peer, before any forwarding headers are considered.
+fn peer_of(req: &Request) -> SocketAddr {
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0)
+        .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 0)))
+}
+
+/// Escapes `\`, `%` and `_` for a `LIKE … ESCAPE '\'` pattern.
+pub fn escape_like(q: &str) -> String {
+    let mut out = String::with_capacity(q.len() + 4);
+    for ch in q.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Public status is the server's own uptime: when this process started, how
 /// long it has been up, hourly and daily buckets since the first recorded run,
 /// and the downtime gaps behind them. Request throughput lives on the logs
 /// page, not here.
-pub async fn status(
-    State(state): State<providers::proxy::AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-) -> Response {
-    if !public_allowed(addr.ip()) {
+pub async fn status(State(state): State<providers::proxy::AppState>, req: Request) -> Response {
+    if !public_allowed(&req) {
         return too_many();
     }
     let request_started = Instant::now();
@@ -237,10 +277,11 @@ fn sanitize_attempts(raw: Option<&str>) -> Vec<serde_json::Value> {
 
 pub async fn logs(
     State(state): State<providers::proxy::AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    peer: ConnectInfo<SocketAddr>,
     Query(params): Query<LogsQuery>,
+    req: Request,
 ) -> Response {
-    if !public_allowed(addr.ip()) {
+    if !public_allowed_with_peer(&req, &peer) {
         return too_many();
     }
     let pool = state.pool.clone();
@@ -281,11 +322,14 @@ pub async fn logs(
         count_sql.push_str(&clause);
     }
     if let Some(search) = search {
-        let clause = " AND (u.id LIKE ? OR COALESCE(u.model_actual, '') LIKE ? \
-                       OR COALESCE(u.model_requested, '') LIKE ? OR COALESCE(u.provider_name, '') LIKE ?)";
+        let clause = " AND (u.id LIKE ? ESCAPE '\\' OR COALESCE(u.model_actual, '') LIKE ? ESCAPE '\\' \
+                       OR COALESCE(u.model_requested, '') LIKE ? ESCAPE '\\' OR COALESCE(u.provider_name, '') LIKE ? ESCAPE '\\')";
         rows_sql.push_str(clause);
         count_sql.push_str(clause);
-        let pattern = format!("%{search}%");
+        // Escape LIKE wildcards so a user typing `%` or `_` searches for them
+        // literally instead of matching everything.
+        let escaped = escape_like(&search);
+        let pattern = format!("%{escaped}%");
         for _ in 0..4 {
             binds.push(pattern.clone());
         }
@@ -377,11 +421,8 @@ pub async fn logs(
 
 /// The key the owner put on the bansos page from the dashboard, with the
 /// limits and today's usage the page shows next to it.
-pub async fn bansos(
-    State(state): State<providers::proxy::AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-) -> Response {
-    if !public_allowed(addr.ip()) {
+pub async fn bansos(State(state): State<providers::proxy::AppState>, req: Request) -> Response {
+    if !public_allowed(&req) {
         return too_many();
     }
     let Some(id) = engine::auth::published_bansos_key_id(&state.pool).await else {
@@ -460,3 +501,4 @@ pub async fn bansos(
         }
     }))
 }
+

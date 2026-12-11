@@ -167,8 +167,8 @@ export const providers = {
       '/api/providers/import',
       { data },
     ),
-  preflight: (input: providersComponents['schemas']['PreflightInput']) =>
-    typedPost<SuccessJson<providersPaths['/api/providers/test']['post']>>('/api/providers/test', input),
+  preflight: (input: providersComponents['schemas']['PreflightInput'], signal?: AbortSignal) =>
+    typedPost<SuccessJson<providersPaths['/api/providers/test']['post']>>('/api/providers/test', input, signal),
   test: (id: string) =>
     typedPost<SuccessJson<providersPaths['/api/providers/{id}/test']['post']>>(
       `/api/providers/${id}/test`,

@@ -1,11 +1,4 @@
 use engine::SharedState;
-pub(super) fn host_from(headers: &axum::http::HeaderMap) -> String {
-    headers
-        .get(axum::http::header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("localhost")
-        .to_string()
-}
 pub(super) struct OAuthProvider {
     pub(super) id: &'static str,
     pub(super) name: &'static str,

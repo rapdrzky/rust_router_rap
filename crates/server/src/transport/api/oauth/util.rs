@@ -1,7 +1,10 @@
 use base64::Engine;
 use engine::SharedState;
-pub(super) fn redirect_base(host: &str) -> String {
-    std::env::var("RAPROUTER_OAUTH_BASE_URL").unwrap_or_else(|_| format!("http://{host}"))
+pub(super) fn redirect_base(host: &str, secure: bool) -> String {
+    std::env::var("RAPROUTER_OAUTH_BASE_URL").unwrap_or_else(|_| {
+        let scheme = if secure { "https" } else { "http" };
+        format!("{scheme}://{host}")
+    })
 }
 pub(super) fn b64url_no_pad(data: &[u8]) -> String {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;

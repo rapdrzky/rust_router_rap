@@ -111,7 +111,7 @@ fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
 }
 /// A Host value safe to echo into `Location`: a DNS name, IPv4 literal, or
 /// bracketed IPv6 literal with an optional nonzero port.
-fn host_header_is_valid(value: &str) -> bool {
+pub fn host_header_is_valid(value: &str) -> bool {
     if value.is_empty()
         || value.len() > 512
         || !value.is_ascii()

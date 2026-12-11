@@ -37,9 +37,20 @@ fn sweep_throttle<K: Eq + std::hash::Hash + Clone>(
         !hits.is_empty()
     });
     if map.len() > THROTTLE_MAX_ENTRIES {
+        // Drop the least-recently-active peers first. Bare HashMap iteration
+        // order is arbitrary, so a plain `take(excess)` can evict exactly the
+        // peer that is being locked out; sorting by newest timestamp makes the
+        // eviction oldest-hit-first instead.
         let excess = map.len() - THROTTLE_MAX_ENTRIES;
-        let victims: Vec<K> = map.keys().take(excess).cloned().collect();
-        for key in victims {
+        let mut victims: Vec<(K, Instant)> = map
+            .iter()
+            .map(|(key, hits)| {
+                let last = hits.iter().max().copied().unwrap_or_else(Instant::now);
+                (key.clone(), last)
+            })
+            .collect();
+        victims.sort_unstable_by_key(|(_, last)| *last);
+        for (key, _) in victims.into_iter().take(excess) {
             map.remove(&key);
         }
     }

@@ -259,9 +259,23 @@ pub async fn list_audit_logs(pool: &SqlitePool, query: AuditQuery) -> (Vec<Audit
         .filter(|v| !v.is_empty())
     {
         where_sql.push_str(
-            " AND (action LIKE ? OR message LIKE ? OR key_name LIKE ? OR path LIKE ? OR details_json LIKE ?)",
+            " AND (action LIKE ? ESCAPE '\\' OR message LIKE ? ESCAPE '\\' \
+             OR key_name LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' \
+             OR details_json LIKE ? ESCAPE '\\')",
         );
-        let pattern = format!("%{q}%");
+        // Escape LIKE wildcards so a user typing `%` or `_` searches for them
+        // literally instead of matching everything.
+        let escaped: String = q
+            .chars()
+            .flat_map(|ch| {
+                if matches!(ch, '\\' | '%' | '_') {
+                    vec!['\\', ch]
+                } else {
+                    vec![ch]
+                }
+            })
+            .collect();
+        let pattern = format!("%{escaped}%");
         for _ in 0..5 {
             binds.push(pattern.clone());
         }

@@ -167,12 +167,16 @@ pub fn client(bound: ClientBound, proxy: Option<&EgressProxy>) -> anyhow::Result
     let mut builder = reqwest::Client::builder();
     builder = builder.dns_resolver(std::sync::Arc::new(engine::upstream::GuardedResolver));
     builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {
-        let same_host = attempt
+        // Same origin, not merely the same host: a host-only comparison lets
+        // an `https` hop downgrade to `http`, sending the provider's
+        // Authorization header over a weaker connection. This mirrors the
+        // shared gateway client's policy (`engine::http::same_origin`).
+        let same_origin = attempt
             .previous()
             .last()
-            .map(|u| u.host_str() == attempt.url().host_str())
+            .map(|last| engine::http::same_origin(last, attempt.url()))
             .unwrap_or(true);
-        if attempt.previous().len() >= 5 || !same_host {
+        if attempt.previous().len() >= 5 || !same_origin {
             attempt.stop()
         } else {
             attempt.follow()

@@ -27,7 +27,7 @@ pub async fn dashboard_session(State(pool): State<SharedState>, req: Request) ->
         );
     }
     let peer = effective_peer_ip(&req);
-    let secure = crate::infra::security::request_is_https(&req);
+    let secure = cookie_secure(&req);
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let ip = peer.map(|i| i.to_string());
@@ -129,7 +129,7 @@ pub async fn dashboard_login(State(pool): State<SharedState>, req: Request) -> R
         );
     }
     let peer = effective_peer_ip(&req);
-    let secure = crate::infra::security::request_is_https(&req);
+    let secure = cookie_secure(&req);
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let ip = peer.map(|i| i.to_string());
@@ -227,7 +227,7 @@ pub async fn dashboard_login(State(pool): State<SharedState>, req: Request) -> R
         .into_response()
 }
 pub async fn dashboard_logout(State(pool): State<SharedState>, req: Request) -> Response {
-    let secure = crate::infra::security::request_is_https(&req);
+    let secure = cookie_secure(&req);
     if let Some(token) = token_from_cookie(&req) {
         // Revoke before clearing the cookie: a failed logout must keep the
         // credential working instead of reporting a sign-out that did not happen.
@@ -270,6 +270,22 @@ fn clear_cookie(secure: bool) -> Option<HeaderValue> {
         if secure { " Secure;" } else { "" },
     );
     HeaderValue::from_str(&value).ok()
+}
+
+/// Whether a session cookie must carry `Secure`. True when the request arrived
+/// over HTTPS (trusted-proxy aware), or when this gateway is bound to an
+/// address other than loopback/unspecified: such a listener exists to be
+/// reached remotely, and without `x-forwarded-proto` support a plain HTTP bind
+/// would otherwise drop the flag forever. Cookie-only clients still send it
+/// over plain HTTP on those binds; the flag merely stops browsers from
+/// silently downgrading on the next request.
+fn cookie_secure(req: &Request) -> bool {
+    if crate::infra::security::request_is_https(req) {
+        return true;
+    }
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .is_some_and(|peer| !peer.0.ip().is_loopback() && !peer.0.ip().is_unspecified())
 }
 /// 429 for the shared sign-in throttle; `Retry-After` states the window the
 /// limiter counts failures over, not a smaller guess.
@@ -314,7 +330,7 @@ pub async fn dashboard_user_session(State(pool): State<SharedState>, req: Reques
         );
     }
     let peer = effective_peer_ip(&req);
-    let secure = crate::infra::security::request_is_https(&req);
+    let secure = cookie_secure(&req);
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let ip = peer.map(|i| i.to_string());

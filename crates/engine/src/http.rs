@@ -18,7 +18,7 @@ static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::
 /// and effective port. Comparing hosts alone lets an `https` hop downgrade to
 /// `http` (or move to another port), which would leak the request's
 /// `Authorization` header over a weaker or unexpected connection.
-fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
+pub fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
     a.scheme() == b.scheme()
         && a.host_str() == b.host_str()
         && a.port_or_known_default() == b.port_or_known_default()

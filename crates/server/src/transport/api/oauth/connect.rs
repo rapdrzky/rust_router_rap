@@ -1,5 +1,5 @@
 use super::loopback::{ACTIVE_LISTENERS, spawn_loopback_listener};
-use super::registry::{Flow, OAuthProvider, client_secret_for, host_from, provider_registry};
+use super::registry::{Flow, OAuthProvider, client_secret_for, provider_registry};
 use super::util::{expires_utc, now_utc, pkce_pair, random_hex, redirect_base};
 use axum::{
     Json,
@@ -205,7 +205,8 @@ pub(super) async fn complete_exchange(
             .and_then(|v| v.as_str())
             .or_else(|| tokens.get("error_description").and_then(|v| v.as_str()))
             .map(|s| s.to_string())
-            .unwrap_or_else(|| token_text.chars().take(200).collect::<String>());
+            // The whole preview is a log aid; the toast only needs a hint.
+            .unwrap_or_else(|| token_text.chars().take(80).collect::<String>());
         let body_preview: String = token_text.chars().take(300).collect();
         tracing::error!(
             "oauth token exchange ({}) rejected [HTTP {}]: {msg} | body {body_preview:?}",
@@ -322,7 +323,19 @@ pub async fn oauth_callback(
     headers: axum::http::HeaderMap,
     Query(q): Query<CallbackQuery>,
 ) -> Response {
-    let host = host_from(&headers);
+    // The callback URL the provider registered must be rebuilt exactly; a raw
+    // Host echo would let a forged authority steer it. Only the same Host
+    // grammar `https_redirect` accepts gets to form the base, and the
+    // forwarded proto (trusted-proxy aware) picks the scheme.
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .filter(|h| crate::infra::security::host_header_is_valid(h))
+        .unwrap_or("localhost");
+    let secure = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
     let Some(p) = provider_registry(&provider_id) else {
         return (
             StatusCode::NOT_FOUND,
@@ -343,7 +356,11 @@ pub async fn oauth_callback(
     let Some(state_token) = q.state else {
         return html_page("OAuth callback missing the state parameter.");
     };
-    let redirect_uri = format!("{}/api/oauth/{}/callback", redirect_base(&host), p.id);
+    let redirect_uri = format!(
+        "{}/api/oauth/{}/callback",
+        redirect_base(host, secure),
+        p.id
+    );
     let session_hash = engine::auth::token_from_cookie_header(&headers)
         .map(|token| engine::auth::hash_key(&token))
         .unwrap_or_default();
